@@ -16,6 +16,9 @@ struct ContentView: View {
             DetailView()
         }
         .focusedSceneValue(\.browserActions, commandActions)
+        .onOpenURL { url in
+            app.handleExternalOpen([url])
+        }
         .sheet(item: $app.renamingContext) { context in
             RenameSheet(entry: context.entry) { newName in
                 try app.actions.rename(context.entry, to: newName, in: context.targetBrowser)

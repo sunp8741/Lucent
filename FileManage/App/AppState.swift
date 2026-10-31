@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 
@@ -84,6 +85,12 @@ final class AppState {
     func handleExternalOpen(_ urls: [URL]) {
         guard let url = urls.first else { return }
         browser.reveal(url)
+
+        // 接管后窗口可能已关闭或不在前台，主动带出来，否则看起来“没有反应”。
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.windows
+            .first { $0.canBecomeMain && !($0 is NSPanel) }?
+            .makeKeyAndOrderFront(nil)
     }
 
     func beginRenaming(_ entry: FileEntry, in targetBrowser: BrowserModel? = nil) {
