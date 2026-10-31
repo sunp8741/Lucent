@@ -9,7 +9,6 @@ struct FileManageApp: App {
             ContentView()
                 .environment(appState)
                 .environment(appState.settings)
-                .environment(appState.browser)
                 .environment(appState.locations)
                 .frame(minWidth: 820, minHeight: 520)
         }

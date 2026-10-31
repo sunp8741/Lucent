@@ -9,9 +9,13 @@ final class AppState {
 
     let settings: AppSettings
     let locations: LocationsProvider
-    let browser: BrowserModel
+    let tabManager: TabManager
     let actions: FileActions
     let preview: PreviewManager
+
+    var browser: BrowserModel {
+        tabManager.activeTab.browser
+    }
 
     /// 正在重命名的条目，非空时展示重命名面板。
     var renamingEntry: FileEntry?
@@ -20,13 +24,19 @@ final class AppState {
 
     init() {
         let settings = AppSettings.shared
-        let browser = BrowserModel()
+        let initialURL = Self.initialURL(settings: settings)
+        let tabManager = TabManager(initialURL: initialURL)
         let preview = PreviewManager.shared
-        let actions = FileActions(browser: browser, preview: preview)
+        let actions = FileActions(
+            browserProvider: { [weak tabManager] in
+                tabManager?.activeTab.browser ?? BrowserModel()
+            },
+            preview: preview
+        )
 
         self.settings = settings
         self.locations = LocationsProvider()
-        self.browser = browser
+        self.tabManager = tabManager
         self.preview = preview
         self.actions = actions
 
@@ -38,7 +48,19 @@ final class AppState {
             self?.browser.requestFocusForActiveColumn()
         }
 
-        browser.navigate(to: Self.initialURL(settings: settings))
+        tabManager.onActiveTabChanged = { [weak self] tab in
+            self?.preview.close()
+            tab.browser.requestFocusForActiveColumn()
+        }
+    }
+
+    func createNewTab(url: URL? = nil) {
+        let target = url ?? settings.resolvedNewTabURL
+        tabManager.newTab(url: target)
+    }
+
+    func closeCurrentTab() {
+        tabManager.closeTab(id: tabManager.activeTabID)
     }
 
     private static func initialURL(settings: AppSettings) -> URL {
@@ -50,6 +72,6 @@ final class AppState {
                 return URL(fileURLWithPath: settings.lastFolderPath, isDirectory: true)
             }
         }
-        return fileManager.homeDirectoryForCurrentUser
+        return settings.resolvedNewTabURL
     }
 }

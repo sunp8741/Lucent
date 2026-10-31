@@ -19,21 +19,29 @@ enum FileActionError: LocalizedError {
 @MainActor
 final class FileActions {
 
-    private let browser: BrowserModel
+    private let browserProvider: () -> BrowserModel
     private let previewManager: PreviewManager
 
     var presentError: (String) -> Void = { _ in }
 
-    init(browser: BrowserModel, preview: PreviewManager) {
-        self.browser = browser
+    init(browserProvider: @escaping () -> BrowserModel, preview: PreviewManager) {
+        self.browserProvider = browserProvider
         self.previewManager = preview
+    }
+
+    convenience init(browser: BrowserModel, preview: PreviewManager) {
+        self.init(browserProvider: { browser }, preview: preview)
+    }
+
+    private var currentBrowser: BrowserModel {
+        browserProvider()
     }
 
     // MARK: - Open / preview
 
-    func open(_ entry: FileEntry) {
+    func open(_ entry: FileEntry, in targetBrowser: BrowserModel? = nil) {
         if entry.isBrowsableDirectory {
-            browser.navigate(to: entry.url)
+            (targetBrowser ?? currentBrowser).navigate(to: entry.url)
         } else {
             NSWorkspace.shared.open(entry.url)
         }
@@ -121,7 +129,7 @@ final class FileActions {
 
     // MARK: - Mutations
 
-    func rename(_ entry: FileEntry, to newName: String) throws {
+    func rename(_ entry: FileEntry, to newName: String, in targetBrowser: BrowserModel? = nil) throws {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw FileActionError.emptyName }
         guard !trimmed.contains("/") else { throw FileActionError.invalidName }
@@ -153,11 +161,13 @@ final class FileActions {
             throw error
         }
 
-        browser.refreshDirectory(directory, selecting: destination)
+        let browserToRefresh = targetBrowser ?? currentBrowser
+        browserToRefresh.refreshDirectory(directory, selecting: destination)
     }
 
-    func duplicate(_ entry: FileEntry) {
+    func duplicate(_ entry: FileEntry, in targetBrowser: BrowserModel? = nil) {
         let destination = Self.uniqueCopyURL(for: entry.url)
+        let browserToRefresh = targetBrowser ?? currentBrowser
 
         Task { [weak self] in
             let result = await Task.detached(priority: .userInitiated) {
@@ -167,7 +177,7 @@ final class FileActions {
             guard let self else { return }
             switch result {
             case .success:
-                self.browser.refreshDirectory(
+                browserToRefresh.refreshDirectory(
                     entry.url.deletingLastPathComponent(),
                     selecting: destination
                 )
@@ -177,8 +187,9 @@ final class FileActions {
         }
     }
 
-    func moveToTrash(_ entry: FileEntry) {
+    func moveToTrash(_ entry: FileEntry, in targetBrowser: BrowserModel? = nil) {
         let parent = entry.url.deletingLastPathComponent()
+        let browserToRefresh = targetBrowser ?? currentBrowser
 
         Task { [weak self] in
             let result = await Task.detached(priority: .userInitiated) {
@@ -188,18 +199,19 @@ final class FileActions {
             guard let self else { return }
             switch result {
             case .success:
-                self.browser.refreshDirectory(parent)
+                browserToRefresh.refreshDirectory(parent)
             case .failure(let error):
                 self.presentError("无法移到废纸篓：\(error.localizedDescription)")
             }
         }
     }
 
-    func createFolder(in directory: URL) {
+    func createFolder(in directory: URL, in targetBrowser: BrowserModel? = nil) {
         let destination = Self.uniqueFolderURL(in: directory)
+        let browserToRefresh = targetBrowser ?? currentBrowser
         do {
             try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
-            browser.refreshDirectory(directory, selecting: destination)
+            browserToRefresh.refreshDirectory(directory, selecting: destination)
         } catch {
             presentError("无法新建文件夹：\(error.localizedDescription)")
         }
