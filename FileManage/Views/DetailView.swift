@@ -15,10 +15,15 @@ struct DetailView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            ColumnBrowserView()
-            QuickActionBar()
-                .animation(.snappy(duration: 0.2), value: app.browser.activeSelection?.url)
+        VStack(spacing: 0) {
+            TabBarView()
+
+            ZStack(alignment: .bottom) {
+                ColumnBrowserView()
+                QuickActionBar()
+                    .animation(.snappy(duration: 0.2), value: app.browser.activeSelection?.url)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom, spacing: 0) {
