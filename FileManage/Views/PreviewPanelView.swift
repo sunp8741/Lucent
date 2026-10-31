@@ -373,7 +373,7 @@ private struct FolderPreviewView: View {
                 .buttonStyle(.borderedProminent)
 
                 Button("在访达中显示") {
-                    NSWorkspace.shared.activateFileViewerSelecting([entry.url])
+                    FinderReveal.reveal(entry.url)
                 }
                 .buttonStyle(.bordered)
             }

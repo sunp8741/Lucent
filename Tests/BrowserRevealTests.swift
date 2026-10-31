@@ -37,6 +37,23 @@ struct BrowserRevealTests {
         assert(packageTarget.selecting?.standardizedFileURL == appPackage.standardizedFileURL,
                "Revealing an app package should select the package")
 
+        // 已在目标目录时 reveal 仍须选中条目，不能因导航去重而丢弃 selecting。
+        let browser = BrowserModel()
+        browser.navigate(to: root)
+        waitUntil { browser.columns.first?.isLoading == false }
+        browser.reveal(file)
+        waitUntil { browser.activeSelection?.url.standardizedFileURL == file.standardizedFileURL }
+        assert(browser.activeSelection?.url.standardizedFileURL == file.standardizedFileURL,
+               "Revealing a file already in the current directory should select it")
+
         print("BrowserRevealTests passed")
+    }
+
+    @MainActor
+    private static func waitUntil(timeout: TimeInterval = 3, _ condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        }
     }
 }

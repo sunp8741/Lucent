@@ -128,7 +128,7 @@ private struct TabButton: View {
             if let root = tab.browser.rootURL {
                 Divider()
                 Button("在访达中显示") {
-                    NSWorkspace.shared.activateFileViewerSelecting([root])
+                    FinderReveal.reveal(root)
                 }
             }
         }

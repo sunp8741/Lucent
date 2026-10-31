@@ -66,6 +66,12 @@ final class BrowserModel {
 
         if recordHistory {
             if historyIndex >= 0, historyIndex < history.count, history[historyIndex] == target {
+                // 目标就是当前目录：若带有待选中项，仍需刷新一列以落选中。
+                if let selecting, let index = columns.firstIndex(where: { $0.url == target }) {
+                    loader.invalidate(target)
+                    columns[index].isLoading = columns[index].entries.isEmpty
+                    load(columns[index], selecting: selecting)
+                }
                 return
             }
             if historyIndex + 1 < history.count {
@@ -97,6 +103,8 @@ final class BrowserModel {
 
     func reveal(_ url: URL) {
         let target = Self.revealTarget(for: url)
+        // 外部应用可能刚创建了目标文件，绕过目录缓存以确保能选中它。
+        loader.invalidate(target.directory)
         navigate(to: target.directory, selecting: target.selecting)
     }
 
