@@ -22,6 +22,9 @@ final class FileActions {
     private let browserProvider: () -> BrowserModel
     private let previewManager: PreviewManager
 
+    /// 持有运行中的命令进程，进程结束后自动释放。
+    private var runningCommands: [Process] = []
+
     var presentError: (String) -> Void = { _ in }
 
     init(browserProvider: @escaping () -> BrowserModel, preview: PreviewManager) {
@@ -60,6 +63,51 @@ final class FileActions {
         }
     }
 
+    /// 以目录为工作目录，通过登录 shell 执行用户配置的外部命令（如 `code .`）。
+    /// 使用 `-l` 加载登录环境，保证 Homebrew 等安装的 CLI 能被找到。
+    func runOpenCommand(_ command: String, in directory: URL) {
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        // stderr 写入临时文件而不是管道，避免命令输出过多时阻塞子进程。
+        let errorURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FileManage-command-\(UUID().uuidString).log")
+        guard FileManager.default.createFile(atPath: errorURL.path, contents: nil),
+              let errorHandle = try? FileHandle(forWritingTo: errorURL) else {
+            presentError("无法创建命令输出文件。")
+            return
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-lc", trimmed]
+        process.currentDirectoryURL = directory
+        process.standardError = errorHandle
+        process.terminationHandler = { [weak self] finished in
+            let data = (try? Data(contentsOf: errorURL)) ?? Data()
+            try? FileManager.default.removeItem(at: errorURL)
+            let message = String(data: data, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            Task { @MainActor in
+                self?.runningCommands.removeAll { $0 === finished }
+                if finished.terminationStatus != 0, !message.isEmpty {
+                    self?.presentError(message)
+                }
+            }
+        }
+
+        runningCommands.append(process)
+        do {
+            try process.run()
+            try? errorHandle.close()
+        } catch {
+            try? errorHandle.close()
+            try? FileManager.default.removeItem(at: errorURL)
+            runningCommands.removeAll { $0 === process }
+            presentError("无法执行命令“\(trimmed)”：\(error.localizedDescription)")
+        }
+    }
+
     func applications(for entry: FileEntry) -> [URL] {
         var seen = Set<String>()
         var result: [URL] = []
@@ -80,7 +128,7 @@ final class FileActions {
     }
 
     func revealInFinder(_ entry: FileEntry) {
-        NSWorkspace.shared.activateFileViewerSelecting([entry.url])
+        FinderReveal.reveal(entry.url)
     }
 
     func copyPath(_ entry: FileEntry) {

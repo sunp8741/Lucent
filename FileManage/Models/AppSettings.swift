@@ -86,6 +86,35 @@ enum NewTabDefaultLocation: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// 侧边栏「个人收藏」中的用户自定义目录。
+struct FavoriteLocation: Codable, Identifiable, Hashable, Sendable {
+    var path: String
+    var name: String
+
+    var id: String { path }
+
+    var url: URL {
+        URL(fileURLWithPath: path, isDirectory: true)
+    }
+}
+
+/// 可配置的外部打开命令，例如名称「VS Code」、命令「code .」。
+struct OpenCommand: Codable, Identifiable, Hashable, Sendable {
+    var id: UUID
+    var name: String
+    var command: String
+
+    init(id: UUID = UUID(), name: String = "", command: String = "") {
+        self.id = id
+        self.name = name
+        self.command = command
+    }
+
+    var isRunnable: Bool {
+        !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
 @MainActor
 @Observable
 final class AppSettings {
@@ -102,6 +131,8 @@ final class AppSettings {
         static let newTabCustomPath = "settings.newTabCustomPath"
         static let hiddenSidebarItems = "settings.hiddenSidebarItems"
         static let contextMenuItems = "settings.contextMenuItems"
+        static let favoriteLocations = "settings.favoriteLocations"
+        static let openCommands = "settings.openCommands"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -164,6 +195,14 @@ final class AppSettings {
         didSet { saveContextMenuItems() }
     }
 
+    var favoriteLocations: [FavoriteLocation] {
+        didSet { saveJSON(favoriteLocations, forKey: Keys.favoriteLocations) }
+    }
+
+    var openCommands: [OpenCommand] {
+        didSet { saveJSON(openCommands, forKey: Keys.openCommands) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.showHiddenFiles = defaults.object(forKey: Keys.showHiddenFiles) as? Bool ?? false
@@ -175,6 +214,8 @@ final class AppSettings {
         self.newTabCustomPath = defaults.string(forKey: Keys.newTabCustomPath) ?? ""
         self.hiddenSidebarItemIDs = Set(defaults.stringArray(forKey: Keys.hiddenSidebarItems) ?? [])
         self.contextMenuItems = Self.loadContextMenuItems(from: defaults)
+        self.favoriteLocations = Self.loadJSON([FavoriteLocation].self, from: defaults, forKey: Keys.favoriteLocations) ?? []
+        self.openCommands = Self.loadJSON([OpenCommand].self, from: defaults, forKey: Keys.openCommands) ?? []
     }
 
     // MARK: - Sidebar
@@ -191,6 +232,25 @@ final class AppSettings {
         }
     }
 
+    // MARK: - Favorites
+
+    func isFavorite(_ url: URL) -> Bool {
+        let path = url.standardizedFileURL.path
+        return favoriteLocations.contains { $0.path == path }
+    }
+
+    func addFavorite(_ url: URL) {
+        let standardized = url.standardizedFileURL
+        guard !favoriteLocations.contains(where: { $0.path == standardized.path }) else { return }
+        let name = FileManager.default.displayName(atPath: standardized.path)
+        favoriteLocations.append(FavoriteLocation(path: standardized.path, name: name))
+    }
+
+    func removeFavorite(_ url: URL) {
+        let path = url.standardizedFileURL.path
+        favoriteLocations.removeAll { $0.path == path }
+    }
+
     // MARK: - Context menu
 
     func resetContextMenu() {
@@ -198,9 +258,22 @@ final class AppSettings {
     }
 
     private func saveContextMenuItems() {
-        if let data = try? JSONEncoder().encode(contextMenuItems) {
-            defaults.set(data, forKey: Keys.contextMenuItems)
+        saveJSON(contextMenuItems, forKey: Keys.contextMenuItems)
+    }
+
+    private func saveJSON<T: Encodable>(_ value: T, forKey key: String) {
+        if let data = try? JSONEncoder().encode(value) {
+            defaults.set(data, forKey: key)
         }
+    }
+
+    private static func loadJSON<T: Decodable>(
+        _ type: T.Type,
+        from defaults: UserDefaults,
+        forKey key: String
+    ) -> T? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
     }
 
     private static func loadContextMenuItems(from defaults: UserDefaults) -> [ContextMenuEntry] {

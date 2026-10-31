@@ -18,7 +18,7 @@ struct SidebarView: View {
 
     var body: some View {
         List(selection: $selection) {
-            if !commonLocations.isEmpty {
+            if !commonLocations.isEmpty || !settings.favoriteLocations.isEmpty {
                 Section("个人收藏") {
                     ForEach(commonLocations) { location in
                         sidebarRow(
@@ -27,6 +27,19 @@ struct SidebarView: View {
                             tag: location.id,
                             url: location.url
                         )
+                    }
+                    ForEach(settings.favoriteLocations) { favorite in
+                        sidebarRow(
+                            title: favorite.name,
+                            symbolName: "star",
+                            tag: "favorite:" + favorite.path,
+                            url: favorite.url
+                        )
+                        .contextMenu {
+                            Button("从收藏中移除") {
+                                settings.removeFavorite(favorite.url)
+                            }
+                        }
                     }
                 }
             }
@@ -64,6 +77,10 @@ struct SidebarView: View {
     }
 
     private func url(for id: String) -> URL? {
+        if id.hasPrefix("favorite:") {
+            let path = String(id.dropFirst("favorite:".count))
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
         if let location = SidebarLocation.commonLocations().first(where: { $0.id == id }) {
             return location.url
         }

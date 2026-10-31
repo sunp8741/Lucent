@@ -180,7 +180,16 @@ struct BrowserColumnView: View {
 
     @ViewBuilder
     private func contextMenu(for entry: FileEntry) -> some View {
-        let items = settings.contextMenuItems.filter(\.isEnabled)
+        let items = settings.contextMenuItems.filter(\.isEnabled).filter { item in
+            switch item.id {
+            case .openWithCommand:
+                return entry.isBrowsableDirectory && settings.openCommands.contains(where: \.isRunnable)
+            case .addToFavorites:
+                return entry.isBrowsableDirectory
+            default:
+                return true
+            }
+        }
 
         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
             if item.id == .moveToTrash && index > 0 && index == items.count - 1 {
@@ -208,6 +217,20 @@ struct BrowserColumnView: View {
                 }
                 Divider()
                 Button("其他…") { chooseApplication(for: entry) }
+            }
+        case .openWithCommand:
+            Menu("用命令打开") {
+                ForEach(settings.openCommands.filter(\.isRunnable)) { command in
+                    Button(command.name.isEmpty ? command.command : command.name) {
+                        app.actions.runOpenCommand(command.command, in: entry.url)
+                    }
+                }
+            }
+        case .addToFavorites:
+            if settings.isFavorite(entry.url) {
+                Button("从收藏中移除") { settings.removeFavorite(entry.url) }
+            } else {
+                Button("添加到收藏") { settings.addFavorite(entry.url) }
             }
         case .quickLook:
             Button("快速查看") { app.actions.preview(entry) }
