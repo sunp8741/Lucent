@@ -7,6 +7,8 @@ struct SettingsView: View {
                 .tabItem { Label("通用", systemImage: "gearshape") }
             SidebarSettingsView()
                 .tabItem { Label("边栏", systemImage: "sidebar.left") }
+            OpenCommandSettingsView()
+                .tabItem { Label("打开方式", systemImage: "terminal") }
             ContextMenuSettingsView()
                 .tabItem { Label("右键菜单", systemImage: "contextualmenu.and.cursorarrow") }
         }
@@ -100,6 +102,30 @@ private struct SidebarSettingsView: View {
                 }
             }
 
+            Section("收藏目录") {
+                if settings.favoriteLocations.isEmpty {
+                    Text("在浏览区对目录点右键，选择“添加到收藏”。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(settings.favoriteLocations) { favorite in
+                        HStack {
+                            Label(favorite.name, systemImage: "star")
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            Button {
+                                settings.removeFavorite(favorite.url)
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("从收藏中移除")
+                        }
+                    }
+                }
+            }
+
             Section {
                 Text("隐藏的项目不会出现在左侧边栏，也不影响文件浏览。")
                     .font(.caption)
@@ -107,6 +133,96 @@ private struct SidebarSettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+// MARK: - 打开方式
+
+private struct OpenCommandSettingsView: View {
+    @Environment(AppSettings.self) private var settings
+    @State private var revealEnabled = false
+    @State private var currentViewerName: String?
+
+    var body: some View {
+        @Bindable var settings = settings
+
+        VStack(alignment: .leading, spacing: 10) {
+            GroupBox {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("“在访达中显示”时使用文件管理器", isOn: $revealEnabled)
+                        .onChange(of: revealEnabled) { _, enabled in
+                            FileRevealIntegration.setEnabled(enabled)
+                            refreshRevealState()
+                        }
+
+                    Text(revealHint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(6)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+
+            Text("配置外部命令后，右键目录时可通过“用命令打开”执行。命令以该目录为工作目录，例如 code .")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+
+            if settings.openCommands.isEmpty {
+                Text("还没有配置命令。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    ForEach($settings.openCommands) { $command in
+                        HStack(spacing: 10) {
+                            TextField("名称", text: $command.name)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 120)
+
+                            TextField("命令，例如 code .", text: $command.command)
+                                .textFieldStyle(.roundedBorder)
+
+                            Button {
+                                settings.openCommands.removeAll { $0.id == command.id }
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("删除命令")
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+                .listStyle(.inset)
+            }
+
+            HStack {
+                Button("添加命令") {
+                    settings.openCommands.append(OpenCommand())
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 14)
+        }
+        .onAppear { refreshRevealState() }
+    }
+
+    private var revealHint: String {
+        if let currentViewerName, !revealEnabled {
+            return "当前由 \(currentViewerName) 接管。开启后改为文件管理器；只影响其他应用中的“在访达中显示”，不影响访达本身。已运行的应用需重启后生效。"
+        }
+        return "只影响其他应用中的“在访达中显示”，不影响访达本身。已运行的应用需重启后生效。"
+    }
+
+    private func refreshRevealState() {
+        revealEnabled = FileRevealIntegration.isEnabled
+        currentViewerName = FileRevealIntegration.currentViewerName
     }
 }
 
