@@ -50,6 +50,21 @@ struct E2EVerificationScript {
         assert(manager.tabs.count == 1, "Last tab must survive close attempt")
         assert(manager.canCloseActiveTab == false, "canCloseActiveTab must be false")
 
+        // 9. 验证重命名上下文正确绑定发起方的目标 BrowserModel
+        let app = AppState.shared
+        let dummyEntry = FileEntry(url: URL(fileURLWithPath: "/tmp/file_test_rename.txt"), name: "file_test_rename.txt", isDirectory: false, isPackage: false, isHidden: false)
+        let activeBrowser = app.browser
+        app.beginRenaming(dummyEntry)
+        assert(app.renamingContext?.targetBrowser === activeBrowser, "Renaming context must bind the initiator's browser")
+
+        // 10. 验证活动列记忆：切到新标签后切回，目标 activeColumnID 保持不变
+        let colID = UUID()
+        activeBrowser.activeColumnID = colID
+        _ = app.tabManager.newTab(url: docs)
+        assert(app.browser !== activeBrowser)
+        app.tabManager.selectTab(id: app.tabManager.tabs[0].id)
+        assert(app.browser.activeColumnID == colID, "Browser activeColumnID should be preserved across tab switches")
+
         print("All E2E Integration Checks Passed!")
     }
 }

@@ -216,21 +216,21 @@ struct BrowserColumnView: View {
         case .getInfo:
             Button("显示简介") { app.actions.showInfo(entry) }
         case .rename:
-            Button("重新命名") { app.renamingEntry = entry }
+            Button("重新命名") { app.beginRenaming(entry, in: app.browser) }
         case .duplicate:
-            Button("复制副本") { app.actions.duplicate(entry) }
+            Button("复制副本") { app.actions.duplicate(entry, in: app.browser) }
         case .copyPath:
             Button("拷贝路径") { app.actions.copyPath(entry) }
         case .showInTerminal:
             Button("在终端中打开") { app.actions.openInTerminal(entry) }
         case .moveToTrash:
-            Button("移到废纸篓", role: .destructive) { app.actions.moveToTrash(entry) }
+            Button("移到废纸篓", role: .destructive) { app.actions.moveToTrash(entry, in: app.browser) }
         }
     }
 
     @ViewBuilder
     private var backgroundMenu: some View {
-        Button("新建文件夹") { app.actions.createFolder(in: column.url) }
+        Button("新建文件夹") { app.actions.createFolder(in: column.url, in: app.browser) }
         Button("刷新") { app.browser.refreshDirectory(column.url) }
         Divider()
         Button("在终端中打开") { app.actions.openInTerminal(directory: column.url) }

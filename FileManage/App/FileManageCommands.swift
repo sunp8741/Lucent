@@ -52,7 +52,6 @@ struct FileManageCommands: Commands {
             Button("新建标签页") {
                 actions?.newTab()
             }
-            .keyboardShortcut("t")
             .disabled(actions == nil)
 
             Button("新建文件夹") {

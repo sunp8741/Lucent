@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+struct RenamingContext: Identifiable {
+    let entry: FileEntry
+    let targetBrowser: BrowserModel
+    var id: URL { entry.id }
+}
+
 @MainActor
 @Observable
 final class AppState {
@@ -17,8 +23,19 @@ final class AppState {
         tabManager.activeTab.browser
     }
 
-    /// 正在重命名的条目，非空时展示重命名面板。
-    var renamingEntry: FileEntry?
+    /// 正在重命名的上下文，记录条目与发起操作的特定 BrowserModel。
+    var renamingContext: RenamingContext?
+    var renamingEntry: FileEntry? {
+        get { renamingContext?.entry }
+        set {
+            if let newValue {
+                renamingContext = RenamingContext(entry: newValue, targetBrowser: browser)
+            } else {
+                renamingContext = nil
+            }
+        }
+    }
+
     /// 文件操作失败时展示的提示。
     var errorMessage: String?
 
@@ -61,6 +78,10 @@ final class AppState {
 
     func closeCurrentTab() {
         tabManager.closeTab(id: tabManager.activeTabID)
+    }
+
+    func beginRenaming(_ entry: FileEntry, in targetBrowser: BrowserModel? = nil) {
+        self.renamingContext = RenamingContext(entry: entry, targetBrowser: targetBrowser ?? browser)
     }
 
     private static func initialURL(settings: AppSettings) -> URL {

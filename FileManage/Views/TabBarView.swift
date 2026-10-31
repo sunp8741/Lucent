@@ -79,6 +79,8 @@ private struct TabButton: View {
                 }
                 .buttonStyle(.plain)
                 .opacity(isActive || isHovering ? 1 : 0)
+                .allowsHitTesting(isActive || isHovering)
+                .accessibilityLabel("关闭标签页")
                 .onHover { isCloseHovering = $0 }
                 .help("关闭标签页 (⌘W)")
             } else {

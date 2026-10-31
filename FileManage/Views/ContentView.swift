@@ -16,10 +16,17 @@ struct ContentView: View {
             DetailView()
         }
         .focusedSceneValue(\.browserActions, commandActions)
-        .sheet(item: $app.renamingEntry) { entry in
-            RenameSheet(entry: entry) { newName in
-                try app.actions.rename(entry, to: newName)
+        .sheet(item: $app.renamingContext) { context in
+            RenameSheet(entry: context.entry) { newName in
+                try app.actions.rename(context.entry, to: newName, in: context.targetBrowser)
             }
+        }
+        .onKeyPress(KeyEquivalent("w"), phases: .down) { press in
+            guard press.modifiers == .command else { return .ignored }
+            if app.tabManager.canCloseActiveTab {
+                app.closeCurrentTab()
+            }
+            return .handled
         }
         .alert("操作未完成", isPresented: errorPresented) {
             Button("好", role: .cancel) { app.errorMessage = nil }
@@ -68,9 +75,9 @@ struct ContentView: View {
         result.previewSelection = { if let selection { actions.preview(selection) } }
         result.revealSelection = { if let selection { actions.revealInFinder(selection) } }
         result.showInfo = { if let selection { actions.showInfo(selection) } }
-        result.beginRename = { if let selection { app.renamingEntry = selection } }
-        result.duplicateSelection = { if let selection { actions.duplicate(selection) } }
-        result.moveSelectionToTrash = { if let selection { actions.moveToTrash(selection) } }
+        result.beginRename = { if let selection { app.beginRenaming(selection, in: browser) } }
+        result.duplicateSelection = { if let selection { actions.duplicate(selection, in: browser) } }
+        result.moveSelectionToTrash = { if let selection { actions.moveToTrash(selection, in: browser) } }
         result.copySelectionPath = { if let selection { actions.copyPath(selection) } }
         result.openInTerminal = { if let selection { actions.openInTerminal(selection) } }
         result.newFolder = { actions.createFolder(in: directory) }

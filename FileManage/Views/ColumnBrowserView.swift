@@ -53,12 +53,24 @@ struct ColumnBrowserView: View {
                     proxy.scrollTo(request, anchor: .center)
                 }
             }
+            .onChange(of: app.tabManager.activeTabID) { _, _ in
+                let targetID = browser.activeColumnID ?? browser.columns.first?.id
+                if let targetID {
+                    focusedColumnID = targetID
+                    withAnimation(.snappy(duration: 0.15)) {
+                        proxy.scrollTo(targetID, anchor: .center)
+                    }
+                }
+            }
             .task(id: browser.rootURL) {
                 // 等新列进入视图层级后再落焦点。
                 try? await Task.sleep(for: .milliseconds(40))
                 guard let first = browser.columns.first else { return }
-                focusedColumnID = first.id
-                proxy.scrollTo(first.id, anchor: .leading)
+                if focusedColumnID == nil || !browser.columns.contains(where: { $0.id == focusedColumnID }) {
+                    let targetID = browser.activeColumnID ?? first.id
+                    focusedColumnID = targetID
+                    proxy.scrollTo(targetID, anchor: .leading)
+                }
             }
         }
     }
