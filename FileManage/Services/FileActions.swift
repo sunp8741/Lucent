@@ -235,6 +235,24 @@ final class FileActions {
         }
     }
 
+    /// 把从外部拖入的文件复制到目标目录；同名时自动加“副本”后缀。
+    func copyFiles(_ urls: [URL], into directory: URL, in targetBrowser: BrowserModel? = nil) {
+        let destinationDirectory = directory.standardizedFileURL
+        let browserToRefresh = targetBrowser ?? currentBrowser
+
+        Task { [weak self] in
+            let failures = await Task.detached(priority: .userInitiated) {
+                FileImport.copy(urls, into: destinationDirectory)
+            }.value
+
+            guard let self else { return }
+            browserToRefresh.refreshDirectory(destinationDirectory)
+            if !failures.isEmpty {
+                self.presentError("以下项目无法复制：\(failures.map { "“\($0)”" }.joined(separator: "、"))")
+            }
+        }
+    }
+
     func moveToTrash(_ entry: FileEntry, in targetBrowser: BrowserModel? = nil) {
         let parent = entry.url.deletingLastPathComponent()
         let browserToRefresh = targetBrowser ?? currentBrowser
@@ -267,24 +285,8 @@ final class FileActions {
 
     // MARK: - Naming helpers
 
-    private static func uniqueCopyURL(for url: URL) -> URL {
-        let directory = url.deletingLastPathComponent()
-        let ext = url.pathExtension
-        let base = ext.isEmpty ? url.lastPathComponent : (url.lastPathComponent as NSString).deletingPathExtension
-
-        func candidate(_ index: Int) -> URL {
-            let suffix = index <= 1 ? " 副本" : " 副本 \(index)"
-            let name = ext.isEmpty ? "\(base)\(suffix)" : "\(base)\(suffix).\(ext)"
-            return directory.appendingPathComponent(name)
-        }
-
-        var index = 1
-        var result = candidate(index)
-        while FileManager.default.fileExists(atPath: result.path) {
-            index += 1
-            result = candidate(index)
-        }
-        return result
+    private nonisolated static func uniqueCopyURL(for url: URL) -> URL {
+        FileImport.uniqueCopyURL(for: url)
     }
 
     private static func uniqueFolderURL(in directory: URL) -> URL {

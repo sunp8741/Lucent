@@ -131,6 +131,13 @@ struct BrowserColumnView: View {
                 .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 8))
                 .listRowSeparator(.hidden)
                 .contextMenu { contextMenu(for: entry) }
+                .onDrag {
+                    FileDragItem.provider(for: draggedURLs(for: entry))
+                }
+                .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
+                    guard entry.isBrowsableDirectory else { return false }
+                    return acceptDrop(providers, into: entry.url)
+                }
                 .simultaneousGesture(
                     TapGesture(count: 2).onEnded {
                         app.actions.open(entry)
@@ -141,6 +148,9 @@ struct BrowserColumnView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .contextMenu { backgroundMenu }
+        .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
+            acceptDrop(providers, into: column.url)
+        }
         .focused($focusedColumnID, equals: column.id)
         .onKeyPress(.space) {
             guard let selection = app.browser.activeSelection else { return .ignored }
@@ -162,14 +172,52 @@ struct BrowserColumnView: View {
         }
     }
 
-    private var selectionBinding: Binding<URL?> {
+    // MARK: - Dragging
+
+    /// 拖拽已选中的行时带上整列选择，否则只拖拽被拖的那一行。
+    private func draggedURLs(for entry: FileEntry) -> [URL] {
+        let selected = app.browser.columns
+            .first(where: { $0.id == column.id })?
+            .selection ?? []
+        guard selected.contains(entry.url) else { return [entry.url] }
+        return column.entries.map(\.url).filter { selected.contains($0) }
+    }
+
+    /// 接收从访达或其他应用拖入的文件，复制到目标目录。
+    private func acceptDrop(_ providers: [NSItemProvider], into directory: URL) -> Bool {
+        guard !providers.isEmpty else { return false }
+
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var urls: [URL] = []
+
+        for provider in providers {
+            group.enter()
+            _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
+                if let url = object as? URL, url.isFileURL {
+                    lock.lock()
+                    urls.append(url)
+                    lock.unlock()
+                }
+                group.leave()
+            }
+        }
+
+        group.notify(queue: .main) {
+            guard !urls.isEmpty else { return }
+            app.actions.copyFiles(urls, into: directory, in: app.browser)
+        }
+        return true
+    }
+
+    private var selectionBinding: Binding<Set<URL>> {
         Binding(
             get: {
-                app.browser.columns.first(where: { $0.id == column.id })?.selection
+                app.browser.columns.first(where: { $0.id == column.id })?.selection ?? []
             },
             set: { newValue in
                 app.browser.updateSelection(newValue, in: column.id)
-                if newValue != nil {
+                if !newValue.isEmpty {
                     focusedColumnID = column.id
                 }
             }

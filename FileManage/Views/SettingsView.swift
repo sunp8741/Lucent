@@ -141,6 +141,7 @@ private struct SidebarSettingsView: View {
 private struct OpenCommandSettingsView: View {
     @Environment(AppSettings.self) private var settings
     @State private var revealEnabled = false
+    @State private var folderHandlerEnabled = false
     @State private var currentViewerName: String?
 
     var body: some View {
@@ -164,6 +165,23 @@ private struct OpenCommandSettingsView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 16)
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("双击文件夹时使用文件管理器", isOn: $folderHandlerEnabled)
+                        .onChange(of: folderHandlerEnabled) { _, enabled in
+                            FileRevealIntegration.setFolderHandlerEnabled(enabled)
+                            refreshRevealState()
+                        }
+
+                    Text("会修改“文件夹”类型的默认打开方式，双击文件夹也会进入本应用。重启系统后生效，并可能覆盖其他文件管理器的同类设置。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(6)
+            }
+            .padding(.horizontal, 16)
 
             Text("配置外部命令后，右键目录时可通过“用命令打开”执行。命令以该目录为工作目录，例如 code .")
                 .font(.callout)
@@ -222,6 +240,7 @@ private struct OpenCommandSettingsView: View {
 
     private func refreshRevealState() {
         revealEnabled = FileRevealIntegration.isEnabled
+        folderHandlerEnabled = FileRevealIntegration.isFolderHandlerEnabled
         currentViewerName = FileRevealIntegration.currentViewerName
     }
 }

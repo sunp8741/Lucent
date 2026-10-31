@@ -92,12 +92,12 @@ struct ColumnBrowserView: View {
             guard index + 1 < browser.columns.count else { return }
             let target = browser.columns[index + 1]
 
-            if target.selection == nil {
+            if target.selection.isEmpty {
                 let entries = app.settings.showHiddenFiles
                     ? target.entries
                     : target.entries.filter { !$0.isHidden }
                 if let first = entries.first {
-                    browser.updateSelection(first.url, in: target.id)
+                    browser.updateSelection([first.url], in: target.id)
                 }
             }
 

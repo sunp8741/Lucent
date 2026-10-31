@@ -12,7 +12,7 @@ final class BrowserModel {
         var entries: [FileEntry] = []
         var isLoading = true
         var errorMessage: String?
-        var selection: URL?
+        var selection: Set<URL> = []
         var loadGeneration = 0
 
         init(url: URL) {
@@ -45,8 +45,15 @@ final class BrowserModel {
     }
 
     var activeSelection: FileEntry? {
-        guard let column = activeColumn, let selection = column.selection else { return nil }
-        return column.entries.first(where: { $0.url.hasSameFileLocation(as: selection) })
+        guard let column = activeColumn, !column.selection.isEmpty else { return nil }
+        // 多选时按列内顺序取第一个，作为预览、重命名等单项目操作的落点。
+        return column.entries.first { column.selection.contains($0.url) }
+    }
+
+    /// 当前列的全部选中项，按列内顺序排列，供拖拽等批量操作使用。
+    var activeSelectionURLs: [URL] {
+        guard let column = activeColumn else { return [] }
+        return column.entries.map(\.url).filter { column.selection.contains($0) }
     }
 
     var activeDirectory: URL? {
@@ -145,28 +152,30 @@ final class BrowserModel {
 
     // MARK: - Column selection
 
-    /// 用户在某列中选择了一项：更新选择、截断更深列，并在需要时展开下一列。
-    func updateSelection(_ url: URL?, in columnID: UUID) {
+    /// 用户在某列中选择了一项或多项：更新选择、截断更深列，并在只选中一个目录时展开下一列。
+    func updateSelection(_ selection: Set<URL>, in columnID: UUID) {
         guard let index = columns.firstIndex(where: { $0.id == columnID }) else { return }
 
         activeColumnID = columnID
 
-        // 忽略 nil：List 在数据刷新/失焦时会回写 nil，但访达式浏览不需要“点空白清空选中”。
-        guard let url else { return }
+        // 忽略空集合：List 在数据刷新/失焦时会回写空值，但访达式浏览不需要“点空白清空选中”。
+        guard !selection.isEmpty else { return }
 
-        if columns[index].selection == url {
+        if columns[index].selection == selection {
             return
         }
 
-        columns[index].selection = url
+        columns[index].selection = selection
 
         if columns.count > index + 1 {
             columns.removeSubrange((index + 1)...)
         }
 
-        guard
-            let entry = columns[index].entries.first(where: { $0.url.hasSameFileLocation(as: url) }),
-            entry.isBrowsableDirectory
+        // 多选时不展开下一列，避免一次选中多个条目时不断追加列。
+        guard selection.count == 1,
+              let url = selection.first,
+              let entry = columns[index].entries.first(where: { $0.url.hasSameFileLocation(as: url) }),
+              entry.isBrowsableDirectory
         else { return }
 
         appendColumn(for: entry.url)
@@ -203,13 +212,18 @@ final class BrowserModel {
                 // 新建/重命名后，等条目真正进入列表再落选中，避免 List 在数据刷新时把选中清空。
                 if let selecting,
                    let matchingEntry = entries.first(where: { $0.url.hasSameFileLocation(as: selecting) }) {
-                    self.columns[index].selection = matchingEntry.url
+                    self.columns[index].selection = [matchingEntry.url]
                     self.activeColumnID = columnID
-                } else if let selection = self.columns[index].selection,
-                          !entries.contains(where: { $0.url.hasSameFileLocation(as: selection) }) {
-                    self.columns[index].selection = nil
-                    if self.columns.count > index + 1 {
-                        self.columns.removeSubrange((index + 1)...)
+                } else {
+                    // 刷新后移除已不存在的选中项，保留仍然有效的选择。
+                    let valid = self.columns[index].selection.filter { selected in
+                        entries.contains { $0.url.hasSameFileLocation(as: selected) }
+                    }
+                    if valid.count != self.columns[index].selection.count {
+                        self.columns[index].selection = valid
+                        if valid.isEmpty, self.columns.count > index + 1 {
+                            self.columns.removeSubrange((index + 1)...)
+                        }
                     }
                 }
             case .failure(let message):
