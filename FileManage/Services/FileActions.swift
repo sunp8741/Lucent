@@ -235,14 +235,19 @@ final class FileActions {
         }
     }
 
-    /// 把从外部拖入的文件复制到目标目录；同名时自动加“副本”后缀。
-    func copyFiles(_ urls: [URL], into directory: URL, in targetBrowser: BrowserModel? = nil) {
+    /// 把从外部拖入或跨栏复制的文件复制到目标目录；同名时自动加“副本”后缀。
+    func copyFiles(
+        _ urls: [URL],
+        into directory: URL,
+        in targetBrowser: BrowserModel? = nil,
+        allowSameDirectory: Bool = false
+    ) {
         let destinationDirectory = directory.standardizedFileURL
         let browserToRefresh = targetBrowser ?? currentBrowser
 
         Task { [weak self] in
             let failures = await Task.detached(priority: .userInitiated) {
-                FileImport.copy(urls, into: destinationDirectory)
+                FileImport.copy(urls, into: destinationDirectory, allowSameDirectory: allowSameDirectory)
             }.value
 
             guard let self else { return }

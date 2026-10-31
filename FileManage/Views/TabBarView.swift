@@ -30,6 +30,27 @@ struct TabBarView: View {
             .buttonStyle(.plain)
             .help("新建标签页 (⌘T)")
             .padding(.trailing, 8)
+
+            Spacer()
+
+            // 针对当前标签页开启或关闭双栏
+            let currentTab = app.tabManager.activeTab
+            Button {
+                currentTab.toggleDualPane()
+            } label: {
+                Image(systemName: currentTab.isDualPane ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(currentTab.isDualPane ? Color.accentColor : Color.secondary)
+                    .frame(width: 26, height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(currentTab.isDualPane ? Color.accentColor.opacity(0.12) : Color.clear)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(currentTab.isDualPane ? "关闭双栏模式 (⌥⌘D)" : "开启双栏模式 (⌥⌘D)")
+            .padding(.trailing, 8)
         }
         .frame(height: 34)
         .background(Color(nsColor: .windowBackgroundColor))

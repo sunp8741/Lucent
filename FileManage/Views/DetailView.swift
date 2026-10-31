@@ -19,7 +19,11 @@ struct DetailView: View {
             TabBarView()
 
             ZStack(alignment: .bottom) {
-                ColumnBrowserView()
+                if app.tabManager.activeTab.isDualPane {
+                    DualPaneBrowserView(tab: app.tabManager.activeTab)
+                } else {
+                    ColumnBrowserView(browser: app.tabManager.activeTab.leftBrowser)
+                }
                 QuickActionBar()
                     .animation(.snappy(duration: 0.2), value: app.browser.activeSelection?.url)
             }
@@ -61,6 +65,13 @@ struct DetailView: View {
         }
 
         ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                app.tabManager.activeTab.toggleDualPane()
+            } label: {
+                Image(systemName: app.tabManager.activeTab.isDualPane ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
+            }
+            .help(app.tabManager.activeTab.isDualPane ? "关闭双栏模式 (⌥⌘D)" : "开启双栏模式 (⌥⌘D)")
+
             Button {
                 if let selection = app.browser.activeSelection {
                     app.actions.preview(selection)

@@ -7,12 +7,17 @@ enum MoveDirection {
 
 struct ColumnBrowserView: View {
     @Environment(AppState.self) private var app
+    var browser: BrowserModel? = nil
     @FocusState private var focusedColumnID: UUID?
 
     private let columnWidth: CGFloat = 258
 
+    private var effectiveBrowser: BrowserModel {
+        browser ?? app.browser
+    }
+
     var body: some View {
-        let browser = app.browser
+        let browser = effectiveBrowser
 
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
@@ -21,6 +26,7 @@ struct ColumnBrowserView: View {
                         BrowserColumnView(
                             column: column,
                             width: columnWidth,
+                            browser: browser,
                             focusedColumnID: $focusedColumnID,
                             onFocusMove: { direction in
                                 moveFocus(from: index, direction: direction, proxy: proxy)
@@ -76,7 +82,7 @@ struct ColumnBrowserView: View {
     }
 
     private func moveFocus(from index: Int, direction: MoveDirection, proxy: ScrollViewProxy) {
-        let browser = app.browser
+        let browser = effectiveBrowser
 
         switch direction {
         case .left:

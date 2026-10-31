@@ -2,14 +2,16 @@ import Foundation
 
 /// 外部拖入文件的落盘逻辑，与界面无关。
 enum FileImport {
-    /// 把 `urls` 复制到 `directory`，返回复制失败的文件名。源已在目标目录时跳过。
-    static func copy(_ urls: [URL], into directory: URL) -> [String] {
+    /// 把 `urls` 复制到 `directory`，返回复制失败的文件名。
+    /// `allowSameDirectory` 为 false 时，源文件已在目标目录则跳过；为 true 时自动生成“副本”。
+    static func copy(_ urls: [URL], into directory: URL, allowSameDirectory: Bool = false) -> [String] {
         let destinationDirectory = directory.standardizedFileURL
         let fileManager = FileManager.default
         var failures: [String] = []
 
         for source in urls.map(\.standardizedFileURL) {
-            guard source.deletingLastPathComponent().path != destinationDirectory.path else {
+            let isSameDirectory = (source.deletingLastPathComponent().path == destinationDirectory.path)
+            if isSameDirectory && !allowSameDirectory {
                 continue
             }
 

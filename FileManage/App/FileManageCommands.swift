@@ -23,6 +23,7 @@ struct BrowserCommandActions {
     var goForward: () -> Void = {}
     var goUp: () -> Void = {}
     var toggleHiddenFiles: () -> Void = {}
+    var toggleDualPane: () -> Void = {}
 
     var newTab: () -> Void = {}
     var closeTab: () -> Void = {}
@@ -107,6 +108,10 @@ struct FileManageCommands: Commands {
                 .disabled(actions == nil)
             Divider()
             Button("显示/隐藏隐藏文件") { actions?.toggleHiddenFiles() }
+                .disabled(actions == nil)
+            Divider()
+            Button("切换双栏模式") { actions?.toggleDualPane() }
+                .keyboardShortcut("d", modifiers: [.command, .option])
                 .disabled(actions == nil)
         }
 

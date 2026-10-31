@@ -4,14 +4,53 @@ import Observation
 @MainActor
 @Observable
 final class TabItem: Identifiable {
+    enum Pane: String, CaseIterable, Sendable {
+        case left
+        case right
+    }
+
     let id: UUID
-    let browser: BrowserModel
+    let leftBrowser: BrowserModel
+    let rightBrowser: BrowserModel
+
+    var isDualPane: Bool = false {
+        didSet {
+            if isDualPane {
+                leftBrowser.allowsColumnExpansion = false
+                rightBrowser.allowsColumnExpansion = false
+                leftBrowser.collapseToActiveColumn()
+                if rightBrowser.rootURL == nil {
+                    let initialURL = leftBrowser.activeDirectory ?? leftBrowser.rootURL ?? FileManager.default.homeDirectoryForCurrentUser
+                    rightBrowser.navigate(to: initialURL)
+                }
+                rightBrowser.collapseToActiveColumn()
+            } else {
+                leftBrowser.allowsColumnExpansion = true
+                activePane = .left
+            }
+        }
+    }
+
+    var activePane: Pane = .left
+    var splitRatio: CGFloat = 0.5
+
+    var browser: BrowserModel {
+        if isDualPane, activePane == .right {
+            return rightBrowser
+        }
+        return leftBrowser
+    }
 
     init(url: URL, loader: DirectoryLoader = .shared) {
         self.id = UUID()
-        let browser = BrowserModel(loader: loader)
-        browser.navigate(to: url)
-        self.browser = browser
+        let left = BrowserModel(loader: loader)
+        left.navigate(to: url)
+        self.leftBrowser = left
+        self.rightBrowser = BrowserModel(loader: loader)
+    }
+
+    func toggleDualPane() {
+        isDualPane.toggle()
     }
 
     var title: String {

@@ -28,6 +28,8 @@ final class BrowserModel {
     var activeColumnID: UUID?
     /// 请求视图把键盘焦点移动到某一列（菜单命令使用）。
     var focusRequest: UUID?
+    /// 是否在单选目录时自动在右侧追加新列。双栏模式下为 false（单列浏览，双击进入）。
+    var allowsColumnExpansion: Bool = true
 
     @ObservationIgnored private let loader: DirectoryLoader
 
@@ -150,6 +152,17 @@ final class BrowserModel {
         focusRequest = target.id
     }
 
+    /// 当切换为单列浏览时，将列截断到当前活动列并保留其选择。
+    func collapseToActiveColumn() {
+        if let activeColumnID,
+           let index = columns.firstIndex(where: { $0.id == activeColumnID }) {
+            columns = [columns[index]]
+        } else if let last = columns.last {
+            columns = [last]
+            activeColumnID = last.id
+        }
+    }
+
     // MARK: - Column selection
 
     /// 用户在某列中选择了一项或多项：更新选择、截断更深列，并在只选中一个目录时展开下一列。
@@ -170,6 +183,9 @@ final class BrowserModel {
         if columns.count > index + 1 {
             columns.removeSubrange((index + 1)...)
         }
+
+        // 双栏模式下不自动追加展开列，用户只能双击进入目录。
+        guard allowsColumnExpansion else { return }
 
         // 多选时不展开下一列，避免一次选中多个条目时不断追加列。
         guard selection.count == 1,

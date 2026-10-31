@@ -6,9 +6,16 @@ struct BrowserColumnView: View {
     @Environment(AppState.self) private var app
 
     let column: BrowserModel.Column
-    let width: CGFloat
+    var width: CGFloat? = 258
+    var browser: BrowserModel? = nil
+    var tab: TabItem? = nil
+    var pane: TabItem.Pane? = nil
     @FocusState.Binding var focusedColumnID: UUID?
     let onFocusMove: (MoveDirection) -> Void
+
+    private var effectiveBrowser: BrowserModel {
+        browser ?? app.browser
+    }
 
     private var settings: AppSettings { app.settings }
 
@@ -28,7 +35,15 @@ struct BrowserColumnView: View {
             content
         }
         .frame(width: width)
+        .frame(maxWidth: width == nil ? .infinity : nil, maxHeight: .infinity)
         .background(isFocused ? Color.accentColor.opacity(0.035) : Color.clear)
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                if let tab, let pane, tab.isDualPane {
+                    tab.activePane = pane
+                }
+            }
+        )
     }
 
     // MARK: - Header
@@ -92,7 +107,7 @@ struct BrowserColumnView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 Button("重试") {
-                    app.browser.refreshDirectory(column.url)
+                    effectiveBrowser.refreshDirectory(column.url)
                 }
                 .buttonStyle(.link)
             }
@@ -108,7 +123,7 @@ struct BrowserColumnView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Button("新建文件夹") {
-                    app.actions.createFolder(in: column.url)
+                    app.actions.createFolder(in: column.url, in: effectiveBrowser)
                 }
                 .buttonStyle(.link)
             }
@@ -118,6 +133,11 @@ struct BrowserColumnView: View {
             fileList
         }
     }
+
+    private static let dropContentTypes: [UTType] = [
+        .fileURL,
+        UTType(importedAs: FileDragItem.multiFileType)
+    ]
 
     private var fileList: some View {
         List(selection: selectionBinding) {
@@ -134,13 +154,13 @@ struct BrowserColumnView: View {
                 .onDrag {
                     FileDragItem.provider(for: draggedURLs(for: entry))
                 }
-                .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
+                .onDrop(of: Self.dropContentTypes, isTargeted: nil) { providers in
                     guard entry.isBrowsableDirectory else { return false }
                     return acceptDrop(providers, into: entry.url)
                 }
                 .simultaneousGesture(
                     TapGesture(count: 2).onEnded {
-                        app.actions.open(entry)
+                        app.actions.open(entry, in: effectiveBrowser)
                     }
                 )
             }
@@ -148,18 +168,18 @@ struct BrowserColumnView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .contextMenu { backgroundMenu }
-        .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
+        .onDrop(of: Self.dropContentTypes, isTargeted: nil) { providers in
             acceptDrop(providers, into: column.url)
         }
         .focused($focusedColumnID, equals: column.id)
         .onKeyPress(.space) {
-            guard let selection = app.browser.activeSelection else { return .ignored }
+            guard let selection = effectiveBrowser.activeSelection else { return .ignored }
             app.actions.preview(selection)
             return .handled
         }
         .onKeyPress(.return) {
-            guard let selection = app.browser.activeSelection else { return .ignored }
-            app.actions.open(selection)
+            guard let selection = effectiveBrowser.activeSelection else { return .ignored }
+            app.actions.open(selection, in: effectiveBrowser)
             return .handled
         }
         .onKeyPress(.leftArrow) {
@@ -176,14 +196,14 @@ struct BrowserColumnView: View {
 
     /// 拖拽已选中的行时带上整列选择，否则只拖拽被拖的那一行。
     private func draggedURLs(for entry: FileEntry) -> [URL] {
-        let selected = app.browser.columns
+        let selected = effectiveBrowser.columns
             .first(where: { $0.id == column.id })?
             .selection ?? []
         guard selected.contains(entry.url) else { return [entry.url] }
         return column.entries.map(\.url).filter { selected.contains($0) }
     }
 
-    /// 接收从访达或其他应用拖入的文件，复制到目标目录。
+    /// 接收从访达或其他应用、以及左右两栏拖入的文件，复制到目标目录。
     private func acceptDrop(_ providers: [NSItemProvider], into directory: URL) -> Bool {
         guard !providers.isEmpty else { return false }
 
@@ -193,19 +213,35 @@ struct BrowserColumnView: View {
 
         for provider in providers {
             group.enter()
-            _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
-                if let url = object as? URL, url.isFileURL {
-                    lock.lock()
-                    urls.append(url)
-                    lock.unlock()
+            if provider.hasItemConformingToTypeIdentifier(FileDragItem.multiFileType) {
+                provider.loadDataRepresentation(forTypeIdentifier: FileDragItem.multiFileType) { data, _ in
+                    if let data,
+                       let paths = try? PropertyListSerialization.propertyList(
+                           from: data,
+                           options: [],
+                           format: nil
+                       ) as? [String] {
+                        lock.lock()
+                        urls.append(contentsOf: paths.map { URL(fileURLWithPath: $0) })
+                        lock.unlock()
+                    }
+                    group.leave()
                 }
-                group.leave()
+            } else {
+                _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
+                    if let url = object as? URL, url.isFileURL {
+                        lock.lock()
+                        urls.append(url)
+                        lock.unlock()
+                    }
+                    group.leave()
+                }
             }
         }
 
         group.notify(queue: .main) {
             guard !urls.isEmpty else { return }
-            app.actions.copyFiles(urls, into: directory, in: app.browser)
+            app.actions.copyFiles(urls, into: directory, in: effectiveBrowser, allowSameDirectory: true)
         }
         return true
     }
@@ -213,10 +249,13 @@ struct BrowserColumnView: View {
     private var selectionBinding: Binding<Set<URL>> {
         Binding(
             get: {
-                app.browser.columns.first(where: { $0.id == column.id })?.selection ?? []
+                effectiveBrowser.columns.first(where: { $0.id == column.id })?.selection ?? []
             },
             set: { newValue in
-                app.browser.updateSelection(newValue, in: column.id)
+                if let tab, let pane, tab.isDualPane {
+                    tab.activePane = pane
+                }
+                effectiveBrowser.updateSelection(newValue, in: column.id)
                 if !newValue.isEmpty {
                     focusedColumnID = column.id
                 }
@@ -228,6 +267,19 @@ struct BrowserColumnView: View {
 
     @ViewBuilder
     private func contextMenu(for entry: FileEntry) -> some View {
+        if let tab, tab.isDualPane, let pane {
+            if pane == .left {
+                Button("复制到右栏") {
+                    copySelectionToOtherPane(for: entry, from: .left)
+                }
+            } else {
+                Button("复制到左栏") {
+                    copySelectionToOtherPane(for: entry, from: .right)
+                }
+            }
+            Divider()
+        }
+
         let items = settings.contextMenuItems.filter(\.isEnabled).filter { item in
             switch item.id {
             case .openWithCommand:
@@ -287,22 +339,31 @@ struct BrowserColumnView: View {
         case .getInfo:
             Button("显示简介") { app.actions.showInfo(entry) }
         case .rename:
-            Button("重新命名") { app.beginRenaming(entry, in: app.browser) }
+            Button("重新命名") { app.beginRenaming(entry, in: effectiveBrowser) }
         case .duplicate:
-            Button("复制副本") { app.actions.duplicate(entry, in: app.browser) }
+            Button("复制副本") { app.actions.duplicate(entry, in: effectiveBrowser) }
         case .copyPath:
             Button("拷贝路径") { app.actions.copyPath(entry) }
         case .showInTerminal:
             Button("在终端中打开") { app.actions.openInTerminal(entry) }
         case .moveToTrash:
-            Button("移到废纸篓", role: .destructive) { app.actions.moveToTrash(entry, in: app.browser) }
+            Button("移到废纸篓", role: .destructive) { app.actions.moveToTrash(entry, in: effectiveBrowser) }
         }
+    }
+
+    private func copySelectionToOtherPane(for entry: FileEntry, from currentPane: TabItem.Pane) {
+        guard let tab else { return }
+        let targetBrowser = currentPane == .left ? tab.rightBrowser : tab.leftBrowser
+        guard let destinationDirectory = targetBrowser.activeDirectory ?? targetBrowser.rootURL else { return }
+
+        let urls = draggedURLs(for: entry)
+        app.actions.copyFiles(urls, into: destinationDirectory, in: targetBrowser, allowSameDirectory: true)
     }
 
     @ViewBuilder
     private var backgroundMenu: some View {
-        Button("新建文件夹") { app.actions.createFolder(in: column.url, in: app.browser) }
-        Button("刷新") { app.browser.refreshDirectory(column.url) }
+        Button("新建文件夹") { app.actions.createFolder(in: column.url, in: effectiveBrowser) }
+        Button("刷新") { effectiveBrowser.refreshDirectory(column.url) }
         Divider()
         Button("在终端中打开") { app.actions.openInTerminal(directory: column.url) }
         Divider()

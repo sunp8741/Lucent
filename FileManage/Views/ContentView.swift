@@ -28,6 +28,11 @@ struct ContentView: View {
             }
             return .handled
         }
+        .onKeyPress(KeyEquivalent("d"), phases: .down) { press in
+            guard press.modifiers == [.command, .option] else { return .ignored }
+            app.tabManager.activeTab.toggleDualPane()
+            return .handled
+        }
         .alert("操作未完成", isPresented: errorPresented) {
             Button("好", role: .cancel) { app.errorMessage = nil }
         } message: {
@@ -86,6 +91,7 @@ struct ContentView: View {
         result.goForward = { browser.goForward() }
         result.goUp = { browser.focusPreviousColumn() }
         result.toggleHiddenFiles = { app.settings.showHiddenFiles.toggle() }
+        result.toggleDualPane = { app.tabManager.activeTab.toggleDualPane() }
         return result
     }
 
