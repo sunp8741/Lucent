@@ -66,6 +66,26 @@ enum SidebarItemID: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum NewTabDefaultLocation: String, CaseIterable, Identifiable, Sendable {
+    case home
+    case documents
+    case downloads
+    case desktop
+    case custom
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: "个人主目录"
+        case .documents: "文稿"
+        case .downloads: "下载"
+        case .desktop: "桌面"
+        case .custom: "自定义位置…"
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class AppSettings {
@@ -78,6 +98,8 @@ final class AppSettings {
         static let iconSize = "settings.iconSize"
         static let restoreLastLocation = "settings.restoreLastLocation"
         static let lastFolderPath = "settings.lastFolderPath"
+        static let newTabLocation = "settings.newTabLocation"
+        static let newTabCustomPath = "settings.newTabCustomPath"
         static let hiddenSidebarItems = "settings.hiddenSidebarItems"
         static let contextMenuItems = "settings.contextMenuItems"
     }
@@ -104,6 +126,36 @@ final class AppSettings {
         didSet { defaults.set(lastFolderPath, forKey: Keys.lastFolderPath) }
     }
 
+    var newTabLocation: NewTabDefaultLocation {
+        didSet { defaults.set(newTabLocation.rawValue, forKey: Keys.newTabLocation) }
+    }
+
+    var newTabCustomPath: String {
+        didSet { defaults.set(newTabCustomPath, forKey: Keys.newTabCustomPath) }
+    }
+
+    var resolvedNewTabURL: URL {
+        let fm = FileManager.default
+        switch newTabLocation {
+        case .home:
+            return fm.homeDirectoryForCurrentUser
+        case .documents:
+            return fm.urls(for: .documentDirectory, in: .userDomainMask).first ?? fm.homeDirectoryForCurrentUser
+        case .downloads:
+            return fm.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? fm.homeDirectoryForCurrentUser
+        case .desktop:
+            return fm.urls(for: .desktopDirectory, in: .userDomainMask).first ?? fm.homeDirectoryForCurrentUser
+        case .custom:
+            if !newTabCustomPath.isEmpty {
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: newTabCustomPath, isDirectory: &isDir), isDir.boolValue {
+                    return URL(fileURLWithPath: newTabCustomPath, isDirectory: true).standardizedFileURL
+                }
+            }
+            return fm.homeDirectoryForCurrentUser
+        }
+    }
+
     var hiddenSidebarItemIDs: Set<String> {
         didSet { defaults.set(Array(hiddenSidebarItemIDs), forKey: Keys.hiddenSidebarItems) }
     }
@@ -119,6 +171,8 @@ final class AppSettings {
         self.iconSize = IconSize(rawValue: defaults.string(forKey: Keys.iconSize) ?? "") ?? .medium
         self.restoreLastLocation = defaults.object(forKey: Keys.restoreLastLocation) as? Bool ?? true
         self.lastFolderPath = defaults.string(forKey: Keys.lastFolderPath) ?? ""
+        self.newTabLocation = NewTabDefaultLocation(rawValue: defaults.string(forKey: Keys.newTabLocation) ?? "") ?? .home
+        self.newTabCustomPath = defaults.string(forKey: Keys.newTabCustomPath) ?? ""
         self.hiddenSidebarItemIDs = Set(defaults.stringArray(forKey: Keys.hiddenSidebarItems) ?? [])
         self.contextMenuItems = Self.loadContextMenuItems(from: defaults)
     }

@@ -42,8 +42,41 @@ private struct GeneralSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            Section("标签页") {
+                Picker("新标签页打开", selection: $settings.newTabLocation) {
+                    ForEach(NewTabDefaultLocation.allCases) { location in
+                        Text(location.title).tag(location)
+                    }
+                }
+
+                if settings.newTabLocation == .custom {
+                    HStack {
+                        Text(settings.newTabCustomPath.isEmpty ? "未选择文件夹" : settings.newTabCustomPath)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .foregroundStyle(settings.newTabCustomPath.isEmpty ? .secondary : .primary)
+                        Spacer()
+                        Button("选取…") {
+                            chooseCustomFolder()
+                        }
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
+    }
+
+    private func chooseCustomFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.prompt = "选择"
+        if panel.runModal() == .OK, let url = panel.url {
+            settings.newTabCustomPath = url.path
+        }
     }
 }
 
