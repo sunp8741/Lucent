@@ -37,6 +37,11 @@ struct ContentView: View {
         .onChange(of: app.browser.activeSelection?.url) { _, _ in
             syncPreviewSelection()
         }
+        .onChange(of: app.tabManager.activeTabID) { _, _ in
+            syncSidebarSelection()
+            syncPreviewSelection()
+            saveLastLocation()
+        }
     }
 
     // MARK: - Menu actions
@@ -51,6 +56,14 @@ struct ContentView: View {
         result.hasSelection = selection != nil
         result.canGoBack = browser.canGoBack
         result.canGoForward = browser.canGoForward
+        result.canCloseTab = app.tabManager.canCloseActiveTab
+
+        result.newTab = { app.createNewTab() }
+        result.closeTab = { app.closeCurrentTab() }
+        result.selectTabByIndex = { index in app.tabManager.selectTab(at: index) }
+        result.selectNextTab = { app.tabManager.selectNextTab() }
+        result.selectPreviousTab = { app.tabManager.selectPreviousTab() }
+
         result.openSelection = { if let selection { actions.open(selection) } }
         result.previewSelection = { if let selection { actions.preview(selection) } }
         result.revealSelection = { if let selection { actions.revealInFinder(selection) } }

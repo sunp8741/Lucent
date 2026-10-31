@@ -5,6 +5,7 @@ struct BrowserCommandActions {
     var hasSelection = false
     var canGoBack = false
     var canGoForward = false
+    var canCloseTab = false
 
     var openSelection: () -> Void = {}
     var previewSelection: () -> Void = {}
@@ -22,6 +23,12 @@ struct BrowserCommandActions {
     var goForward: () -> Void = {}
     var goUp: () -> Void = {}
     var toggleHiddenFiles: () -> Void = {}
+
+    var newTab: () -> Void = {}
+    var closeTab: () -> Void = {}
+    var selectTabByIndex: (Int) -> Void = { _ in }
+    var selectNextTab: () -> Void = {}
+    var selectPreviousTab: () -> Void = {}
 }
 
 private struct BrowserCommandActionsKey: FocusedValueKey {
@@ -42,6 +49,12 @@ struct FileManageCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
+            Button("新建标签页") {
+                actions?.newTab()
+            }
+            .keyboardShortcut("t")
+            .disabled(actions == nil)
+
             Button("新建文件夹") {
                 actions?.newFolder()
             }
@@ -96,6 +109,36 @@ struct FileManageCommands: Commands {
             Divider()
             Button("显示/隐藏隐藏文件") { actions?.toggleHiddenFiles() }
                 .disabled(actions == nil)
+        }
+
+        CommandMenu("标签页") {
+            Button("新建标签页") { actions?.newTab() }
+                .keyboardShortcut("t")
+                .disabled(actions == nil)
+
+            Button("关闭当前标签页") { actions?.closeTab() }
+                .keyboardShortcut("w")
+                .disabled(!(actions?.canCloseTab ?? false))
+
+            Divider()
+
+            Button("显示下一个标签页") { actions?.selectNextTab() }
+                .keyboardShortcut("]", modifiers: [.command, .shift])
+                .disabled(actions == nil)
+
+            Button("显示上一个标签页") { actions?.selectPreviousTab() }
+                .keyboardShortcut("[", modifiers: [.command, .shift])
+                .disabled(actions == nil)
+
+            Divider()
+
+            ForEach(1...9, id: \.self) { index in
+                Button("选择标签页 \(index)") {
+                    actions?.selectTabByIndex(index - 1)
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(index)")), modifiers: [.command])
+                .disabled(actions == nil)
+            }
         }
     }
 }
