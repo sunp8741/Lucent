@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct FileManageApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var appState = AppState.shared
 
     var body: some Scene {

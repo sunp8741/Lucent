@@ -61,7 +61,7 @@ final class BrowserModel {
 
     // MARK: - Navigation
 
-    func navigate(to url: URL, recordHistory: Bool = true) {
+    func navigate(to url: URL, recordHistory: Bool = true, selecting: URL? = nil) {
         let target = url.standardizedFileURL
 
         if recordHistory {
@@ -79,7 +79,25 @@ final class BrowserModel {
         let column = Column(url: target)
         columns = [column]
         activeColumnID = column.id
-        load(column)
+        load(column, selecting: selecting)
+    }
+
+    /// 解析“在访达中显示”的目标：目录进入，文件/包/不存在的路径打开父目录并选中。
+    static func revealTarget(for url: URL) -> (directory: URL, selecting: URL?) {
+        let target = url.standardizedFileURL
+        var isDirectory: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: target.path, isDirectory: &isDirectory)
+        let isPackage = (try? target.resourceValues(forKeys: [.isPackageKey]).isPackage) ?? false
+
+        if exists, isDirectory.boolValue, !isPackage {
+            return (target, nil)
+        }
+        return (target.deletingLastPathComponent(), target)
+    }
+
+    func reveal(_ url: URL) {
+        let target = Self.revealTarget(for: url)
+        navigate(to: target.directory, selecting: target.selecting)
     }
 
     func goBack() {

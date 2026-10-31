@@ -80,6 +80,12 @@ final class AppState {
         tabManager.closeTab(id: tabManager.activeTabID)
     }
 
+    /// 外部应用“在访达中显示/打开文件夹”时调用。
+    func handleExternalOpen(_ urls: [URL]) {
+        guard let url = urls.first else { return }
+        browser.reveal(url)
+    }
+
     func beginRenaming(_ entry: FileEntry, in targetBrowser: BrowserModel? = nil) {
         self.renamingContext = RenamingContext(entry: entry, targetBrowser: targetBrowser ?? browser)
     }
