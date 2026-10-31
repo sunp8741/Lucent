@@ -78,3 +78,30 @@
 - 点击第二列 a.txt → 空格 → 面板标题 a.txt（原 bug 已修复）
 - 关闭面板后 ↓ 可继续选择，焦点恢复
 - Release 构建通过，dist 已更新
+
+
+## Session 3 — 2026-10-31（多标签页 Multi-Tab）
+
+### 需求
+- 给文件管理器添加多 Tab 功能，每个 Tab 是独立的显示。
+- 确认设计：右侧浏览区顶部常驻 macOS Finder 风格分段标签栏、各标签独立列状态与历史、末位保护（仅剩 1 个不可关闭）、切标签关闭预览、新标签默认路径可在设置中配置。
+
+### 实现
+- 新增 `NewTabDefaultLocation` 及 `AppSettings` 持久化，`SettingsView` 通用页提供 Picker 与自定义文件夹选择。
+- 新增 `TabItem` 与 `TabManager`：
+  - 维护独立的 `BrowserModel` 实例；
+  - 动态派生标签标题与文件夹/磁盘 SF Symbol；
+  - 内置末位保护（`canCloseActiveTab == tabs.count > 1`）、自动激活邻近标签、⌘1~9 直达与 ⌘⇧] / ⌘⇧[ 循环轮转。
+- 改造 `FileActions`：解耦目标 `BrowserModel` 绑定，重命名/副本/删除/新建文件夹异步完成后精确刷新操作发起时的标签。
+- 改造 `AppState`：集成 `TabManager`，`browser` 改为活动标签的动态代理，切标签自动调用 `preview.close()` 关闭快速查看并回还焦点。
+- 新增 `TabBarView`：macOS 原生 Finder 紧凑分段标签栏，集成关闭按钮、悬停高光与新建「+」按钮，嵌入 `DetailView` 顶部常驻。
+- 菜单与快捷键联动：`FileManageCommands` 接入 ⌘T、⌘W（主窗口多标签时关闭）、⌘1~9、⌘⇧] / ⌘⇧[，并在切换活动标签时同步更新边栏高亮和上次位置持久化。
+
+### 验证
+- 单元与集成测试：
+  - `Tests/SettingsTabTests.swift`：默认位置解析与 fallback 通过；
+  - `Tests/TabManagerTests.swift`：多标签生命周期、末位保护、循环轮转全部通过；
+  - `Tests/AppStateTabIntegrationTests.swift`：动态代理与切标签关闭预览通过；
+  - `Tests/E2EVerificationScript.swift`：4 标签并发、物理隔离、⌘1直达、循环切换、末位保护全部通过。
+- 全量 Release 构建通过，产物已导出至 `dist/FileManage.app`（5.3 MB 通用二进制，代码签名正常）。
+
