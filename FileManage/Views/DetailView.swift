@@ -1,0 +1,82 @@
+import SwiftUI
+
+struct DetailView: View {
+    @Environment(AppState.self) private var app
+
+    private var directory: URL {
+        app.browser.activeDirectory
+            ?? app.browser.rootURL
+            ?? FileManager.default.homeDirectoryForCurrentUser
+    }
+
+    private var windowTitle: String {
+        let root = app.browser.rootURL ?? directory
+        return FileManager.default.displayName(atPath: root.path)
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            ColumnBrowserView()
+            QuickActionBar()
+                .animation(.snappy(duration: 0.2), value: app.browser.activeSelection?.url)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Divider()
+                PathBar(url: directory) { url in
+                    app.browser.navigate(to: url)
+                }
+                Divider()
+                StatusBarView()
+            }
+        }
+        .toolbar { toolbarContent }
+        .navigationTitle(windowTitle)
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            Button {
+                app.browser.goBack()
+            } label: {
+                Image(systemName: "chevron.left")
+            }
+            .disabled(!app.browser.canGoBack)
+            .help("后退")
+
+            Button {
+                app.browser.goForward()
+            } label: {
+                Image(systemName: "chevron.right")
+            }
+            .disabled(!app.browser.canGoForward)
+            .help("前进")
+        }
+
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                if let selection = app.browser.activeSelection {
+                    app.actions.preview(selection)
+                }
+            } label: {
+                Image(systemName: "eye")
+            }
+            .disabled(app.browser.activeSelection == nil)
+            .help("快速查看（空格）")
+
+            Button {
+                app.browser.reloadAll()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .help("刷新")
+
+            SettingsLink {
+                Image(systemName: "gearshape")
+            }
+            .help("设置")
+        }
+    }
+}

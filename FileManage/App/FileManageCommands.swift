@@ -1,0 +1,101 @@
+import SwiftUI
+
+/// 由当前窗口提供给主菜单的动作集合。菜单在没有窗口或没有选中项时自动禁用。
+struct BrowserCommandActions {
+    var hasSelection = false
+    var canGoBack = false
+    var canGoForward = false
+
+    var openSelection: () -> Void = {}
+    var previewSelection: () -> Void = {}
+    var revealSelection: () -> Void = {}
+    var showInfo: () -> Void = {}
+    var beginRename: () -> Void = {}
+    var duplicateSelection: () -> Void = {}
+    var moveSelectionToTrash: () -> Void = {}
+    var copySelectionPath: () -> Void = {}
+    var openInTerminal: () -> Void = {}
+
+    var newFolder: () -> Void = {}
+    var refresh: () -> Void = {}
+    var goBack: () -> Void = {}
+    var goForward: () -> Void = {}
+    var goUp: () -> Void = {}
+    var toggleHiddenFiles: () -> Void = {}
+}
+
+private struct BrowserCommandActionsKey: FocusedValueKey {
+    typealias Value = BrowserCommandActions
+}
+
+extension FocusedValues {
+    var browserActions: BrowserCommandActions? {
+        get { self[BrowserCommandActionsKey.self] }
+        set { self[BrowserCommandActionsKey.self] = newValue }
+    }
+}
+
+struct FileManageCommands: Commands {
+    @FocusedValue(\.browserActions) private var actions
+
+    private var hasSelection: Bool { actions?.hasSelection ?? false }
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("新建文件夹") {
+                actions?.newFolder()
+            }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+            .disabled(actions == nil)
+        }
+
+        CommandGroup(after: .newItem) {
+            Divider()
+            Button("打开") { actions?.openSelection() }
+                .keyboardShortcut("o")
+                .disabled(!hasSelection)
+            Button("快速查看（空格）") { actions?.previewSelection() }
+                .disabled(!hasSelection)
+            Button("在访达中显示") { actions?.revealSelection() }
+                .disabled(!hasSelection)
+            Button("在终端中打开") { actions?.openInTerminal() }
+                .disabled(!hasSelection)
+
+            Divider()
+            Button("显示简介") { actions?.showInfo() }
+                .keyboardShortcut("i")
+                .disabled(!hasSelection)
+            Button("重新命名") { actions?.beginRename() }
+                .disabled(!hasSelection)
+            Button("复制副本") { actions?.duplicateSelection() }
+                .disabled(!hasSelection)
+            Button("拷贝路径") { actions?.copySelectionPath() }
+                .keyboardShortcut("c", modifiers: [.command, .option])
+                .disabled(!hasSelection)
+
+            Divider()
+            Button("移到废纸篓") { actions?.moveSelectionToTrash() }
+                .keyboardShortcut(.delete, modifiers: [.command])
+                .disabled(!hasSelection)
+        }
+
+        CommandMenu("浏览") {
+            Button("刷新") { actions?.refresh() }
+                .keyboardShortcut("r")
+                .disabled(actions == nil)
+            Divider()
+            Button("后退") { actions?.goBack() }
+                .keyboardShortcut("[", modifiers: [.command])
+                .disabled(!(actions?.canGoBack ?? false))
+            Button("前进") { actions?.goForward() }
+                .keyboardShortcut("]", modifiers: [.command])
+                .disabled(!(actions?.canGoForward ?? false))
+            Button("上级目录") { actions?.goUp() }
+                .keyboardShortcut(.upArrow, modifiers: [.command])
+                .disabled(actions == nil)
+            Divider()
+            Button("显示/隐藏隐藏文件") { actions?.toggleHiddenFiles() }
+                .disabled(actions == nil)
+        }
+    }
+}

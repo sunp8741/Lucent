@@ -1,0 +1,220 @@
+import Foundation
+import Observation
+/// 列式浏览的状态机：维护若干“列”，每列对应一个目录。
+/// 选中文件夹时自动在其右侧追加一列；选中文件时丢弃更深的列。
+@MainActor
+@Observable
+final class BrowserModel {
+
+    struct Column: Identifiable {
+        let id: UUID
+        let url: URL
+        var entries: [FileEntry] = []
+        var isLoading = true
+        var errorMessage: String?
+        var selection: URL?
+        var loadGeneration = 0
+
+        init(url: URL) {
+            self.id = UUID()
+            self.url = url
+        }
+    }
+
+    private(set) var columns: [Column] = []
+    private(set) var rootURL: URL?
+    private(set) var history: [URL] = []
+    private(set) var historyIndex = -1
+    var activeColumnID: UUID?
+    /// 请求视图把键盘焦点移动到某一列（菜单命令使用）。
+    var focusRequest: UUID?
+
+    @ObservationIgnored private let loader: DirectoryLoader
+
+    init(loader: DirectoryLoader = .shared) {
+        self.loader = loader
+    }
+
+    // MARK: - Derived state
+
+    var activeColumn: Column? {
+        if let activeColumnID, let column = columns.first(where: { $0.id == activeColumnID }) {
+            return column
+        }
+        return columns.last
+    }
+
+    var activeSelection: FileEntry? {
+        guard let column = activeColumn, let selection = column.selection else { return nil }
+        return column.entries.first(where: { $0.url.hasSameFileLocation(as: selection) })
+    }
+
+    var activeDirectory: URL? {
+        activeColumn?.url ?? rootURL
+    }
+
+    var canGoBack: Bool { historyIndex > 0 }
+
+    var canGoForward: Bool {
+        historyIndex >= 0 && historyIndex < history.count - 1
+    }
+
+    // MARK: - Navigation
+
+    func navigate(to url: URL, recordHistory: Bool = true) {
+        let target = url.standardizedFileURL
+
+        if recordHistory {
+            if historyIndex >= 0, historyIndex < history.count, history[historyIndex] == target {
+                return
+            }
+            if historyIndex + 1 < history.count {
+                history.removeSubrange((historyIndex + 1)...)
+            }
+            history.append(target)
+            historyIndex = history.count - 1
+        }
+
+        rootURL = target
+        let column = Column(url: target)
+        columns = [column]
+        activeColumnID = column.id
+        load(column)
+    }
+
+    func goBack() {
+        guard canGoBack else { return }
+        historyIndex -= 1
+        navigate(to: history[historyIndex], recordHistory: false)
+    }
+
+    func goForward() {
+        guard canGoForward else { return }
+        historyIndex += 1
+        navigate(to: history[historyIndex], recordHistory: false)
+    }
+
+    func goToParentDirectory() {
+        guard let directory = activeDirectory, directory.path != "/" else { return }
+        navigate(to: directory.deletingLastPathComponent())
+    }
+
+    /// 让视图把键盘焦点还给当前活动列（预览关闭后使用）。
+    func requestFocusForActiveColumn() {
+        guard let activeColumnID else { return }
+        focusRequest = activeColumnID
+    }
+
+    /// Cmd+↑：多列时把焦点移回上一列，否则进入当前目录的上级目录。
+    func focusPreviousColumn() {
+        let index = columns.firstIndex { $0.id == activeColumnID } ?? (columns.count - 1)
+        guard index > 0 else {
+            goToParentDirectory()
+            return
+        }
+        let target = columns[index - 1]
+        activeColumnID = target.id
+        focusRequest = target.id
+    }
+
+    // MARK: - Column selection
+
+    /// 用户在某列中选择了一项：更新选择、截断更深列，并在需要时展开下一列。
+    func updateSelection(_ url: URL?, in columnID: UUID) {
+        guard let index = columns.firstIndex(where: { $0.id == columnID }) else { return }
+
+        activeColumnID = columnID
+
+        // 忽略 nil：List 在数据刷新/失焦时会回写 nil，但访达式浏览不需要“点空白清空选中”。
+        guard let url else { return }
+
+        if columns[index].selection == url {
+            return
+        }
+
+        columns[index].selection = url
+
+        if columns.count > index + 1 {
+            columns.removeSubrange((index + 1)...)
+        }
+
+        guard
+            let entry = columns[index].entries.first(where: { $0.url.hasSameFileLocation(as: url) }),
+            entry.isBrowsableDirectory
+        else { return }
+
+        appendColumn(for: entry.url)
+    }
+
+    // MARK: - Loading
+
+    private func appendColumn(for url: URL) {
+        let column = Column(url: url)
+        columns.append(column)
+        load(column)
+    }
+
+    private func load(_ column: Column, selecting: URL? = nil) {
+        let columnID = column.id
+        let url = column.url
+        let loader = loader
+
+        guard let loadIndex = columns.firstIndex(where: { $0.id == columnID }) else { return }
+        columns[loadIndex].loadGeneration += 1
+        let generation = columns[loadIndex].loadGeneration
+
+        Task { [weak self] in
+            let result = await loader.entries(for: url)
+            guard let self, let index = self.columns.firstIndex(where: { $0.id == columnID }) else { return }
+            // 忽略已被后续刷新取代的旧结果。
+            guard self.columns[index].loadGeneration == generation else { return }
+
+            switch result {
+            case .success(let entries):
+                self.columns[index].entries = entries
+                self.columns[index].errorMessage = nil
+
+                // 新建/重命名后，等条目真正进入列表再落选中，避免 List 在数据刷新时把选中清空。
+                if let selecting,
+                   let matchingEntry = entries.first(where: { $0.url.hasSameFileLocation(as: selecting) }) {
+                    self.columns[index].selection = matchingEntry.url
+                    self.activeColumnID = columnID
+                } else if let selection = self.columns[index].selection,
+                          !entries.contains(where: { $0.url.hasSameFileLocation(as: selection) }) {
+                    self.columns[index].selection = nil
+                    if self.columns.count > index + 1 {
+                        self.columns.removeSubrange((index + 1)...)
+                    }
+                }
+            case .failure(let message):
+                self.columns[index].entries = []
+                self.columns[index].errorMessage = message
+            }
+
+            self.columns[index].isLoading = false
+        }
+    }
+
+    /// 重新读取目录。`selecting` 用于新建/重命名后让新条目保持选中。
+    func refreshDirectory(_ url: URL, selecting newSelection: URL? = nil) {
+        loader.invalidate(url)
+        guard let index = columns.firstIndex(where: {
+            $0.url.standardizedFileURL == url.standardizedFileURL
+        }) else { return }
+
+        if newSelection != nil, columns.count > index + 1 {
+            columns.removeSubrange((index + 1)...)
+        }
+
+        columns[index].isLoading = columns[index].entries.isEmpty
+        load(columns[index], selecting: newSelection)
+    }
+
+    func reloadAll() {
+        loader.invalidateAll()
+        for index in columns.indices {
+            columns[index].isLoading = columns[index].entries.isEmpty
+            load(columns[index])
+        }
+    }
+}

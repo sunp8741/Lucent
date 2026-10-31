@@ -1,0 +1,99 @@
+import SwiftUI
+
+enum MoveDirection {
+    case left
+    case right
+}
+
+struct ColumnBrowserView: View {
+    @Environment(AppState.self) private var app
+    @FocusState private var focusedColumnID: UUID?
+
+    private let columnWidth: CGFloat = 258
+
+    var body: some View {
+        let browser = app.browser
+
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(Array(browser.columns.enumerated()), id: \.element.id) { index, column in
+                        BrowserColumnView(
+                            column: column,
+                            width: columnWidth,
+                            focusedColumnID: $focusedColumnID,
+                            onFocusMove: { direction in
+                                moveFocus(from: index, direction: direction, proxy: proxy)
+                            }
+                        )
+                        .id(column.id)
+
+                        if index < browser.columns.count - 1 {
+                            Divider()
+                        }
+                    }
+                }
+            }
+            .scrollIndicators(.visible)
+            .onChange(of: browser.columns.count) { oldCount, newCount in
+                guard newCount > oldCount, let last = browser.columns.last else { return }
+                withAnimation(.snappy(duration: 0.2)) {
+                    proxy.scrollTo(last.id, anchor: .trailing)
+                }
+            }
+            .onChange(of: focusedColumnID) { _, newValue in
+                guard let newValue else { return }
+                browser.activeColumnID = newValue
+            }
+            .onChange(of: browser.focusRequest) { _, request in
+                guard let request else { return }
+                focusedColumnID = request
+                browser.focusRequest = nil
+                withAnimation(.snappy(duration: 0.2)) {
+                    proxy.scrollTo(request, anchor: .center)
+                }
+            }
+            .task(id: browser.rootURL) {
+                // 等新列进入视图层级后再落焦点。
+                try? await Task.sleep(for: .milliseconds(40))
+                guard let first = browser.columns.first else { return }
+                focusedColumnID = first.id
+                proxy.scrollTo(first.id, anchor: .leading)
+            }
+        }
+    }
+
+    private func moveFocus(from index: Int, direction: MoveDirection, proxy: ScrollViewProxy) {
+        let browser = app.browser
+
+        switch direction {
+        case .left:
+            guard index > 0 else { return }
+            let target = browser.columns[index - 1]
+            focusedColumnID = target.id
+            browser.activeColumnID = target.id
+            withAnimation(.snappy(duration: 0.2)) {
+                proxy.scrollTo(target.id, anchor: .leading)
+            }
+
+        case .right:
+            guard index + 1 < browser.columns.count else { return }
+            let target = browser.columns[index + 1]
+
+            if target.selection == nil {
+                let entries = app.settings.showHiddenFiles
+                    ? target.entries
+                    : target.entries.filter { !$0.isHidden }
+                if let first = entries.first {
+                    browser.updateSelection(first.url, in: target.id)
+                }
+            }
+
+            focusedColumnID = target.id
+            browser.activeColumnID = target.id
+            withAnimation(.snappy(duration: 0.2)) {
+                proxy.scrollTo(target.id, anchor: .trailing)
+            }
+        }
+    }
+}
