@@ -10,6 +10,7 @@ struct GalleryView: View {
     var pane: TabItem.Pane? = nil
 
     @State private var previewImage: NSImage?
+    @FocusState private var isFocused: Bool
 
     private var settings: AppSettings { app.settings }
 
@@ -34,6 +35,10 @@ struct GalleryView: View {
             thumbnailStrip
         }
         .background(Color(nsColor: .controlBackgroundColor))
+        .focusable()
+        .focusEffectDisabled()
+        .focused($isFocused)
+        .onAppear { isFocused = true }
         .onKeyPress(.leftArrow) { moveSelection(by: -1) }
         .onKeyPress(.rightArrow) { moveSelection(by: 1) }
         .onKeyPress(.space) {
@@ -103,7 +108,10 @@ struct GalleryView: View {
         .task(id: selectedEntry?.url) {
             previewImage = nil
             guard let entry = selectedEntry, !entry.isBrowsableDirectory else { return }
-            previewImage = await ThumbnailProvider.thumbnail(for: entry.url, size: 1024)
+            let image = await ThumbnailProvider.thumbnail(for: entry.url, size: 1024)
+            // 选中项可能在生成期间已经改变，过期结果不能覆盖当前预览。
+            guard !Task.isCancelled else { return }
+            previewImage = image
         }
     }
 
@@ -237,7 +245,9 @@ private struct GalleryThumbnail: View {
         .contentShape(Rectangle())
         .task(id: entry.url) {
             guard !entry.isBrowsableDirectory else { return }
-            thumbnail = await ThumbnailProvider.thumbnail(for: entry.url, size: 128)
+            let image = await ThumbnailProvider.thumbnail(for: entry.url, size: 128)
+            guard !Task.isCancelled else { return }
+            thumbnail = image
         }
     }
 }

@@ -105,6 +105,9 @@ final class BrowserModel {
 
         rootURL = target
         applyStoredState(for: target)
+        // 进入目录时重新读盘：目录可能在离开期间被外部删除或改动，
+        // 而 FSEvents 只监听当前显示的目录，缓存里的旧结果会变成幽灵列表。
+        loader.invalidate(target)
         expandedDirectories.removeAll()
         childEntries.removeAll()
         loadingExpansions.removeAll()
@@ -116,7 +119,8 @@ final class BrowserModel {
 
     private func applyStoredState(for url: URL) {
         let state = settings.viewState(for: url)
-        viewMode = state.viewMode
+        // 双栏下每栏半屏宽，分栏视图会退化成单列：记忆里的分栏一律降级。
+        viewMode = (!allowsColumnExpansion && state.viewMode == .columns) ? .list : state.viewMode
         sortDescriptor = FileSortDescriptor(key: state.sortKey, ascending: state.sortAscending)
     }
 
@@ -255,10 +259,14 @@ final class BrowserModel {
             return
         }
         expandedDirectories.insert(target)
-        guard childEntries[target] == nil, !loadingExpansions.contains(target) else { return }
+        guard !loadingExpansions.contains(target) else { return }
 
-        loadingExpansions.insert(target)
+        // 已有缓存时先显示旧内容，同时后台重读，避免折叠期间的改动看不到。
+        if childEntries[target] == nil {
+            loadingExpansions.insert(target)
+        }
         let loader = loader
+        loader.invalidate(target)
         Task { [weak self] in
             let result = await loader.entries(for: target)
             guard let self else { return }
@@ -267,10 +275,38 @@ final class BrowserModel {
             switch result {
             case .success(let entries):
                 self.childEntries[target] = sortFileEntries(entries, by: self.sortDescriptor)
+                self.pruneSelectionToVisibleEntries()
             case .failure:
                 self.childEntries.removeValue(forKey: target)
                 self.expandedDirectories.remove(target)
             }
+        }
+    }
+
+    /// 拖拽内容：被拖条目在选中集合里时带上整列（含展开子项）的选择，否则只拖它自己。
+    func draggedURLs(for entry: FileEntry, in column: Column?) -> [URL] {
+        guard let column else { return [entry.url] }
+        let selected = column.selection
+        guard selected.contains(entry.url) else { return [entry.url] }
+
+        let ordered = column.id == activeColumn?.id
+            ? visibleEntries.map(\.url)
+            : column.entries.map(\.url)
+        let hits = ordered.filter { url in
+            selected.contains { $0.hasSameFileLocation(as: url) }
+        }
+        return hits.isEmpty ? [entry.url] : hits
+    }
+
+    /// 展开子树变化后，把已不存在的条目从选中集合里剔除。
+    private func pruneSelectionToVisibleEntries() {
+        guard let index = columns.firstIndex(where: { $0.id == activeColumnID }) else { return }
+        let candidates = columns[index].entries + childEntries.values.flatMap { $0 }
+        let valid = columns[index].selection.filter { selected in
+            candidates.contains { $0.url.hasSameFileLocation(as: selected) }
+        }
+        if valid.count != columns[index].selection.count {
+            columns[index].selection = valid
         }
     }
 
@@ -296,6 +332,7 @@ final class BrowserModel {
                 switch result {
                 case .success(let entries):
                     self.childEntries[directory] = sortFileEntries(entries, by: self.sortDescriptor)
+                    self.pruneSelectionToVisibleEntries()
                 case .failure:
                     self.childEntries.removeValue(forKey: directory)
                     self.expandedDirectories.remove(directory)

@@ -103,7 +103,7 @@ struct FileContextMenu: View {
         let targetBrowser = currentPane == .left ? tab.rightBrowser : tab.leftBrowser
         guard let destinationDirectory = targetBrowser.activeDirectory ?? targetBrowser.rootURL else { return }
 
-        let urls = draggedURLs(for: entry, in: browser.activeColumn)
+        let urls = browser.draggedURLs(for: entry, in: browser.activeColumn)
         app.actions.copyFiles(urls, into: destinationDirectory, in: targetBrowser, allowSameDirectory: true)
     }
 
@@ -122,14 +122,6 @@ struct FileContextMenu: View {
 }
 
 // MARK: - 拖拽与放置
-
-/// 拖拽已选中的行时带上整列选择，否则只拖拽被拖的那一行。
-func draggedURLs(for entry: FileEntry, in column: BrowserModel.Column?) -> [URL] {
-    guard let column else { return [entry.url] }
-    let selected = column.selection
-    guard selected.contains(entry.url) else { return [entry.url] }
-    return column.entries.map(\.url).filter { selected.contains($0) }
-}
 
 /// 接收从访达、其他应用以及应用内拖入的文件，复制到目标目录。
 @MainActor
@@ -193,7 +185,7 @@ struct FileItemInteractionModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onDrag { FileDragItem.provider(for: draggedURLs(for: entry, in: column)) }
+            .onDrag { FileDragItem.provider(for: browser.draggedURLs(for: entry, in: column)) }
             .onDrop(of: Self.dropTypes, isTargeted: nil) { providers in
                 guard acceptsDrop, entry.isBrowsableDirectory else { return false }
                 return acceptDrop(providers, into: entry.url, app: app, browser: browser)

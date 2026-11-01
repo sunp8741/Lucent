@@ -34,7 +34,10 @@ struct IconGridView: View {
                     updateColumnCount(width: width)
                 }
         }
+        .focusable()
+        .focusEffectDisabled()
         .focused($isFocused)
+        .onAppear { isFocused = true }
         .onKeyPress(.space) {
             guard let selection = browser.activeSelection else { return .ignored }
             app.actions.preview(selection)
@@ -226,7 +229,9 @@ private struct IconCell: View {
         .opacity(entry.isHidden ? 0.6 : 1)
         .task(id: entry.url) {
             guard !entry.isBrowsableDirectory else { return }
-            thumbnail = await ThumbnailProvider.thumbnail(for: entry.url, size: 128)
+            let image = await ThumbnailProvider.thumbnail(for: entry.url, size: 128)
+            guard !Task.isCancelled else { return }
+            thumbnail = image
         }
     }
 
