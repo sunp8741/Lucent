@@ -35,6 +35,14 @@ struct BrowserCommandActions {
     var selectTabByIndex: (Int) -> Void = { _ in }
     var selectNextTab: () -> Void = {}
     var selectPreviousTab: () -> Void = {}
+
+    var currentViewMode: ViewMode = .list
+    var currentSortKey: FileSortKey = .name
+    var currentSortAscending = true
+    var isDualPane = false
+    var setViewMode: (ViewMode) -> Void = { _ in }
+    var setSortKey: (FileSortKey) -> Void = { _ in }
+    var toggleSortDirection: () -> Void = {}
 }
 
 private struct BrowserCommandActionsKey: FocusedValueKey {
@@ -63,6 +71,41 @@ struct FileManageCommands: Commands {
     }
 
     var body: some Commands {
+        // 视图切换与排序并入系统「显示」菜单，不新建同名顶级菜单。
+        CommandGroup(before: .sidebar) {
+            ForEach(availableViewModes(isDualPane: actions?.isDualPane ?? false), id: \.self) { mode in
+                Toggle(mode.title, isOn: Binding(
+                    get: { actions?.currentViewMode == mode },
+                    set: { _ in actions?.setViewMode(mode) }
+                ))
+                .keyboardShortcut(
+                    KeyEquivalent(Character("\(modeShortcutIndex(mode))")),
+                    modifiers: [.command, .option]
+                )
+                .disabled(actions == nil)
+            }
+
+            Divider()
+
+            Picker("排序方式", selection: Binding(
+                get: { actions?.currentSortKey ?? .name },
+                set: { key in actions?.setSortKey(key) }
+            )) {
+                ForEach(FileSortKey.allCases, id: \.self) { key in
+                    Text(key.title).tag(key)
+                }
+            }
+            .disabled(actions == nil)
+
+            Toggle("升序", isOn: Binding(
+                get: { actions?.currentSortAscending ?? true },
+                set: { _ in actions?.toggleSortDirection() }
+            ))
+            .disabled(actions == nil)
+
+            Divider()
+        }
+
         // 文件级的拷贝/粘贴/撤销替换系统默认项：
         // 焦点在文本输入框时转交给文本编辑器，否则作用于当前选中的文件。
         CommandGroup(replacing: .pasteboard) {

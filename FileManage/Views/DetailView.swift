@@ -22,7 +22,7 @@ struct DetailView: View {
                 if app.tabManager.activeTab.isDualPane {
                     DualPaneBrowserView(tab: app.tabManager.activeTab)
                 } else {
-                    ColumnBrowserView(browser: app.tabManager.activeTab.leftBrowser)
+                    DirectoryContentView(browser: app.tabManager.activeTab.leftBrowser)
                 }
                 QuickActionBar()
                     .animation(.snappy(duration: 0.2), value: app.browser.activeSelection?.url)
@@ -65,6 +65,8 @@ struct DetailView: View {
         }
 
         ToolbarItemGroup(placement: .primaryAction) {
+            ViewModeMenu()
+
             // 剪贴板中有文件时才出现，点击把文件粘贴到当前目录。
             if app.clipboard.hasCopiedFiles {
                 Button {

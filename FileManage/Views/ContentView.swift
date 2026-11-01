@@ -94,6 +94,18 @@ struct ContentView: View {
         result.canGoForward = browser.canGoForward
         result.canCloseTab = app.tabManager.canCloseActiveTab
         result.canUndo = app.undoHistory.canUndo
+        result.currentViewMode = browser.viewMode
+        result.currentSortKey = browser.sortDescriptor.key
+        result.currentSortAscending = browser.sortDescriptor.ascending
+        result.isDualPane = app.tabManager.activeTab.isDualPane
+
+        result.setViewMode = { mode in
+            // 双栏下半屏宽的分栏视图退化成单列，直接忽略。
+            guard mode != .columns || !app.tabManager.activeTab.isDualPane else { return }
+            app.browser.setViewMode(mode)
+        }
+        result.setSortKey = { app.browser.setSortKey($0) }
+        result.toggleSortDirection = { app.browser.toggleSortDirection() }
 
         result.copySelection = { app.copySelection(from: browser) }
         result.pasteSelection = { app.pasteIntoCurrentDirectory() }

@@ -59,24 +59,12 @@ private struct PaneView: View {
     let pane: TabItem.Pane
     let isFocused: Bool
 
-    @FocusState private var focusedColumnID: UUID?
-
     var body: some View {
         VStack(spacing: 0) {
             paneBanner
             Divider()
 
-            if let column = browser.columns.first {
-                BrowserColumnView(
-                    column: column,
-                    width: nil,
-                    browser: browser,
-                    tab: tab,
-                    pane: pane,
-                    focusedColumnID: $focusedColumnID,
-                    onFocusMove: { _ in }
-                )
-            } else {
+            if browser.columns.isEmpty {
                 VStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
@@ -85,6 +73,8 @@ private struct PaneView: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                DirectoryContentView(browser: browser, tab: tab, pane: pane)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -101,13 +91,6 @@ private struct PaneView: View {
         .contentShape(Rectangle())
         .onTapGesture {
             makeActive()
-        }
-        .onChange(of: isFocused) { _, focused in
-            if focused {
-                if let first = browser.columns.first {
-                    focusedColumnID = browser.activeColumnID ?? first.id
-                }
-            }
         }
     }
 
@@ -172,9 +155,7 @@ private struct PaneView: View {
             tab.activePane = pane
         }
         if let first = browser.columns.first {
-            let target = browser.activeColumnID ?? first.id
-            focusedColumnID = target
-            browser.activeColumnID = target
+            browser.activeColumnID = browser.activeColumnID ?? first.id
             browser.requestFocusForActiveColumn()
         }
     }

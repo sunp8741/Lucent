@@ -48,3 +48,18 @@ struct DirectoryViewState: Codable, Equatable, Sendable {
     var sortAscending: Bool = true
     var lastUsed: Date = .now
 }
+
+/// 双栏下每栏只有半屏宽，分栏视图会退化成单列，因此不提供。
+func availableViewModes(isDualPane: Bool) -> [ViewMode] {
+    isDualPane ? [.icons, .list, .gallery] : ViewMode.allCases
+}
+
+/// 快捷键编号与视图一一对应，双栏隐藏分栏时其余编号保持不变。
+func modeShortcutIndex(_ mode: ViewMode) -> Int {
+    switch mode {
+    case .icons: 1
+    case .list: 2
+    case .columns: 3
+    case .gallery: 4
+    }
+}

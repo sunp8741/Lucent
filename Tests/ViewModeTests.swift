@@ -11,7 +11,19 @@ enum ViewModeTests {
         testSortByKind()
         testFoldersAlwaysFirst()
         testTieBreakIsStable()
+        testAvailableViewModes()
         print("ViewModeTests passed")
+    }
+
+    static func testAvailableViewModes() {
+        assert(availableViewModes(isDualPane: false) == [.icons, .list, .columns, .gallery],
+               "非双栏应提供四种视图")
+        assert(availableViewModes(isDualPane: true) == [.icons, .list, .gallery],
+               "双栏应隐藏分栏视图")
+        assert(modeShortcutIndex(.icons) == 1, "图标视图快捷键编号 1")
+        assert(modeShortcutIndex(.list) == 2, "列表视图快捷键编号 2")
+        assert(modeShortcutIndex(.columns) == 3, "分栏视图快捷键编号 3")
+        assert(modeShortcutIndex(.gallery) == 4, "画廊视图快捷键编号 4")
     }
 
     static func entry(
