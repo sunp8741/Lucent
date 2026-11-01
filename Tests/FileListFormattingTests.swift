@@ -30,6 +30,10 @@ enum FileListFormattingTests {
         assert(listSizeText(for: file) != "--", "文件不显示 --")
         assert(!listKindText(for: file).isEmpty, "文件应有种类文本")
 
+        assert(iconCellSize(for: .small) == 88, "小图标单元格 88")
+        assert(iconCellSize(for: .medium) == 112, "中图标单元格 112")
+        assert(iconCellSize(for: .large) == 144, "大图标单元格 144")
+
         print("FileListFormattingTests passed")
     }
 }

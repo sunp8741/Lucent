@@ -23,3 +23,11 @@ func listDateText(_ date: Date?, now: Date = .now) -> String {
     }
     return date.formatted(.dateTime.year().month().day())
 }
+
+func iconCellSize(for size: IconSize) -> CGFloat {
+    switch size {
+    case .small: 88
+    case .medium: 112
+    case .large: 144
+    }
+}
