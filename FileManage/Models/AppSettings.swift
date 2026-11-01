@@ -38,6 +38,7 @@ enum SidebarItemID: String, CaseIterable, Identifiable, Sendable {
     case desktop
     case downloads
     case documents
+    case icloud
     case applications
     case volumes
 
@@ -49,6 +50,7 @@ enum SidebarItemID: String, CaseIterable, Identifiable, Sendable {
         case .desktop: "桌面"
         case .downloads: "下载"
         case .documents: "文稿"
+        case .icloud: "iCloud 云盘"
         case .applications: "应用程序"
         case .volumes: "磁盘"
         }
@@ -60,6 +62,7 @@ enum SidebarItemID: String, CaseIterable, Identifiable, Sendable {
         case .desktop: "desktopcomputer"
         case .downloads: "arrow.down.circle"
         case .documents: "doc.text"
+        case .icloud: "icloud"
         case .applications: "square.grid.2x2"
         case .volumes: "internaldrive"
         }

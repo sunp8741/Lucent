@@ -45,11 +45,17 @@ extension FocusedValues {
 
 struct FileManageCommands: Commands {
     @FocusedValue(\.browserActions) private var actions
+    @Environment(\.openWindow) private var openWindow
 
     private var hasSelection: Bool { actions?.hasSelection ?? false }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
+            Button("新建窗口") {
+                openWindow(id: "main")
+            }
+            .keyboardShortcut("n")
+
             Button("新建标签页") {
                 actions?.newTab()
             }

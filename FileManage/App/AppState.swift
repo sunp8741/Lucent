@@ -44,7 +44,7 @@ final class AppState {
         let settings = AppSettings.shared
         let initialURL = Self.initialURL(settings: settings)
         let tabManager = TabManager(initialURL: initialURL)
-        let preview = PreviewManager.shared
+        let preview = PreviewManager()
         let actions = FileActions(
             browserProvider: { [weak tabManager] in
                 tabManager?.activeTab.browser ?? BrowserModel()
@@ -82,15 +82,14 @@ final class AppState {
     }
 
     /// 外部应用“在访达中显示/打开文件夹”时调用。
-    func handleExternalOpen(_ urls: [URL]) {
+    func handleExternalOpen(_ urls: [URL], in window: NSWindow? = nil) {
         guard let url = urls.first else { return }
         browser.reveal(url)
 
         // 接管后窗口可能已关闭或不在前台，主动带出来，否则看起来“没有反应”。
         NSApp.activate(ignoringOtherApps: true)
-        NSApp.windows
-            .first { $0.canBecomeMain && !($0 is NSPanel) }?
-            .makeKeyAndOrderFront(nil)
+        let target = window ?? NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) }
+        target?.makeKeyAndOrderFront(nil)
     }
 
     func beginRenaming(_ entry: FileEntry, in targetBrowser: BrowserModel? = nil) {

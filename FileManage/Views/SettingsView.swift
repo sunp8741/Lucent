@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -20,11 +21,28 @@ struct SettingsView: View {
 
 private struct GeneralSettingsView: View {
     @Environment(AppSettings.self) private var settings
+    @State private var hasFullDiskAccess = FullDiskAccess.isGranted
 
     var body: some View {
         @Bindable var settings = settings
 
         Form {
+            Section("权限") {
+                Toggle("完全磁盘权限", isOn: fullDiskAccessBinding)
+
+                Text(hasFullDiskAccess
+                     ? "已获得完全磁盘权限，可以浏览受保护的系统目录。"
+                     : "未获得完全磁盘权限，部分受保护目录无法访问。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if !hasFullDiskAccess {
+                    Button("打开系统设置授权…") {
+                        FullDiskAccess.openSystemSettings()
+                    }
+                }
+            }
+
             Section("浏览") {
                 Toggle("显示隐藏文件", isOn: $settings.showHiddenFiles)
                 Toggle("显示文件扩展名", isOn: $settings.showFileExtensions)
@@ -67,6 +85,25 @@ private struct GeneralSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { refreshFullDiskAccess() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshFullDiskAccess()
+        }
+    }
+
+    private var fullDiskAccessBinding: Binding<Bool> {
+        Binding(
+            get: { hasFullDiskAccess },
+            // 权限只能在系统设置里修改，点击开关直接打开对应面板。
+            set: { _ in
+                FullDiskAccess.openSystemSettings()
+                refreshFullDiskAccess()
+            }
+        )
+    }
+
+    private func refreshFullDiskAccess() {
+        hasFullDiskAccess = FullDiskAccess.isGranted
     }
 
     private func chooseCustomFolder() {

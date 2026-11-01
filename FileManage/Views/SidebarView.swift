@@ -11,6 +11,11 @@ struct SidebarView: View {
         SidebarLocation.commonLocations().filter { settings.isSidebarItemVisible($0.id) }
     }
 
+    private var cloudLocations: [SidebarLocation] {
+        guard settings.isSidebarItemVisible(SidebarItemID.icloud.rawValue) else { return [] }
+        return locations.cloudLocations
+    }
+
     private var volumes: [LocationsProvider.Volume] {
         guard settings.isSidebarItemVisible(SidebarItemID.volumes.rawValue) else { return [] }
         return locations.volumes
@@ -44,8 +49,16 @@ struct SidebarView: View {
                 }
             }
 
-            if !volumes.isEmpty {
+            if !cloudLocations.isEmpty || !volumes.isEmpty {
                 Section("位置") {
+                    ForEach(cloudLocations) { location in
+                        sidebarRow(
+                            title: location.title,
+                            symbolName: location.symbolName,
+                            tag: location.id,
+                            url: location.url
+                        )
+                    }
                     ForEach(volumes) { volume in
                         sidebarRow(
                             title: volume.name,
@@ -82,6 +95,9 @@ struct SidebarView: View {
             return URL(fileURLWithPath: path, isDirectory: true)
         }
         if let location = SidebarLocation.commonLocations().first(where: { $0.id == id }) {
+            return location.url
+        }
+        if let location = locations.cloudLocations.first(where: { $0.id == id }) {
             return location.url
         }
         return locations.volumes.first(where: { $0.id == id })?.url

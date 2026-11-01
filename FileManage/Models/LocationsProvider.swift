@@ -21,6 +21,23 @@ final class LocationsProvider {
 
     private(set) var volumes: [Volume] = []
 
+    /// iCloud 云盘不是挂载卷，Finder 也按这个固定路径单独提供。
+    var cloudLocations: [SidebarLocation] {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents", isDirectory: true)
+            .appendingPathComponent("com~apple~CloudDocs", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+
+        return [
+            SidebarLocation(
+                id: SidebarItemID.icloud.rawValue,
+                title: SidebarItemID.icloud.title,
+                symbolName: SidebarItemID.icloud.symbolName,
+                url: url
+            )
+        ]
+    }
+
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     init() {

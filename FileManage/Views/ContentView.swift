@@ -16,9 +16,6 @@ struct ContentView: View {
             DetailView()
         }
         .focusedSceneValue(\.browserActions, commandActions)
-        .onOpenURL { url in
-            app.handleExternalOpen([url])
-        }
         .sheet(item: $app.renamingContext) { context in
             RenameSheet(entry: context.entry) { newName in
                 try app.actions.rename(context.entry, to: newName, in: context.targetBrowser)
@@ -118,6 +115,10 @@ struct ContentView: View {
         }
         if let volume = app.locations.volumes.first(where: { $0.url.standardizedFileURL == root }) {
             sidebarSelection = volume.id
+            return
+        }
+        if let cloud = app.locations.cloudLocations.first(where: { $0.url.standardizedFileURL == root }) {
+            sidebarSelection = cloud.id
             return
         }
         sidebarSelection = nil
