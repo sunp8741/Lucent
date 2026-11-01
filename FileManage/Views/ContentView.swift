@@ -21,6 +21,11 @@ struct ContentView: View {
                 try app.actions.rename(context.entry, to: newName, in: context.targetBrowser)
             }
         }
+        .sheet(item: $app.batchRenamingContext) { context in
+            BatchRenameSheet(entries: context.entries) { rule in
+                try app.actions.renameBatch(context.entries, using: rule, in: context.targetBrowser)
+            }
+        }
         .onKeyPress(KeyEquivalent("w"), phases: .down) { press in
             guard press.modifiers == .command else { return .ignored }
             if app.tabManager.canCloseActiveTab {
@@ -42,6 +47,12 @@ struct ContentView: View {
             syncSidebarSelection()
             syncPreviewSelection()
         }
+        .onChange(of: watchedDirectories, initial: true) { _, directories in
+            app.updateWatchedDirectories(directories)
+        }
+        .onDisappear {
+            app.stopWatchingDirectories()
+        }
         .onChange(of: app.browser.rootURL) { _, _ in
             syncSidebarSelection()
             saveLastLocation()
@@ -54,6 +65,19 @@ struct ContentView: View {
             syncPreviewSelection()
             saveLastLocation()
         }
+    }
+
+    /// 当前窗口所有标签页、双栏两侧正在显示的目录，交给 FSEvents 监听。
+    private var watchedDirectories: Set<String> {
+        var paths: Set<String> = []
+        for tab in app.tabManager.tabs {
+            for browser in [tab.leftBrowser, tab.rightBrowser] {
+                for column in browser.columns {
+                    paths.insert(column.url.path)
+                }
+            }
+        }
+        return paths
     }
 
     // MARK: - Menu actions
@@ -69,6 +93,11 @@ struct ContentView: View {
         result.canGoBack = browser.canGoBack
         result.canGoForward = browser.canGoForward
         result.canCloseTab = app.tabManager.canCloseActiveTab
+        result.canUndo = app.undoHistory.canUndo
+
+        result.copySelection = { app.copySelection(from: browser) }
+        result.pasteSelection = { app.pasteIntoCurrentDirectory() }
+        result.undoLastAction = { app.actions.undoLastAction() }
 
         result.newTab = { app.createNewTab() }
         result.closeTab = { app.closeCurrentTab() }

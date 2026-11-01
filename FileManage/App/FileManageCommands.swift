@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// 由当前窗口提供给主菜单的动作集合。菜单在没有窗口或没有选中项时自动禁用。
@@ -6,7 +7,11 @@ struct BrowserCommandActions {
     var canGoBack = false
     var canGoForward = false
     var canCloseTab = false
+    var canUndo = false
 
+    var copySelection: () -> Void = {}
+    var pasteSelection: () -> Void = {}
+    var undoLastAction: () -> Void = {}
     var openSelection: () -> Void = {}
     var previewSelection: () -> Void = {}
     var revealSelection: () -> Void = {}
@@ -49,7 +54,46 @@ struct FileManageCommands: Commands {
 
     private var hasSelection: Bool { actions?.hasSelection ?? false }
 
+    /// 焦点在文本输入框（重命名、地址栏、设置项）时，把编辑命令交还给系统文本编辑器。
+    private func forwardToTextEditor(_ selector: Selector) -> Bool {
+        guard let window = NSApp.keyWindow,
+              window.firstResponder is NSTextView
+        else { return false }
+        return NSApp.sendAction(selector, to: window.firstResponder, from: nil)
+    }
+
     var body: some Commands {
+        // 文件级的拷贝/粘贴/撤销替换系统默认项：
+        // 焦点在文本输入框时转交给文本编辑器，否则作用于当前选中的文件。
+        CommandGroup(replacing: .pasteboard) {
+            Button("剪切") { forwardToTextEditor(#selector(NSText.cut(_:))) }
+                .keyboardShortcut("x")
+            Button("拷贝") {
+                if !forwardToTextEditor(#selector(NSText.copy(_:))) {
+                    actions?.copySelection()
+                }
+            }
+            .keyboardShortcut("c")
+            Button("粘贴") {
+                if !forwardToTextEditor(#selector(NSText.paste(_:))) {
+                    actions?.pasteSelection()
+                }
+            }
+            .keyboardShortcut("v")
+        }
+
+        CommandGroup(replacing: .undoRedo) {
+            Button("撤销") {
+                if let textView = NSApp.keyWindow?.firstResponder as? NSTextView {
+                    textView.undoManager?.undo()
+                } else {
+                    actions?.undoLastAction()
+                }
+            }
+            .keyboardShortcut("z")
+            .disabled(!(actions?.canUndo ?? false))
+        }
+
         CommandGroup(replacing: .newItem) {
             Button("新建窗口") {
                 openWindow(id: "main")

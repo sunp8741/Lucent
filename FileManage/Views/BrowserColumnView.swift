@@ -286,6 +286,8 @@ struct BrowserColumnView: View {
                 return entry.isBrowsableDirectory && settings.openCommands.contains(where: \.isRunnable)
             case .addToFavorites:
                 return entry.isBrowsableDirectory
+            case .unzip:
+                return ArchiveExtractor.canExtract(entry.url)
             default:
                 return true
             }
@@ -346,6 +348,8 @@ struct BrowserColumnView: View {
             Button("拷贝路径") { app.actions.copyPath(entry) }
         case .showInTerminal:
             Button("在终端中打开") { app.actions.openInTerminal(entry) }
+        case .unzip:
+            Button("解压缩") { app.actions.extractArchive(entry, in: effectiveBrowser) }
         case .moveToTrash:
             Button("移到废纸篓", role: .destructive) { app.actions.moveToTrash(entry, in: effectiveBrowser) }
         }

@@ -1,13 +1,28 @@
 import Foundation
 
+/// 复制结果：成功落盘的副本与失败的文件名。
+struct FileImportResult {
+    var created: [URL] = []
+    var failures: [String] = []
+}
+
 /// 外部拖入文件的落盘逻辑，与界面无关。
 enum FileImport {
     /// 把 `urls` 复制到 `directory`，返回复制失败的文件名。
     /// `allowSameDirectory` 为 false 时，源文件已在目标目录则跳过；为 true 时自动生成“副本”。
     static func copy(_ urls: [URL], into directory: URL, allowSameDirectory: Bool = false) -> [String] {
+        copyDetailed(urls, into: directory, allowSameDirectory: allowSameDirectory).failures
+    }
+
+    /// 与 `copy` 相同，但额外返回实际创建的副本路径，供撤销使用。
+    static func copyDetailed(
+        _ urls: [URL],
+        into directory: URL,
+        allowSameDirectory: Bool = false
+    ) -> FileImportResult {
         let destinationDirectory = directory.standardizedFileURL
         let fileManager = FileManager.default
-        var failures: [String] = []
+        var result = FileImportResult()
 
         for source in urls.map(\.standardizedFileURL) {
             let isSameDirectory = (source.deletingLastPathComponent().path == destinationDirectory.path)
@@ -22,11 +37,12 @@ enum FileImport {
 
             do {
                 try fileManager.copyItem(at: source, to: destination)
+                result.created.append(destination)
             } catch {
-                failures.append(source.lastPathComponent)
+                result.failures.append(source.lastPathComponent)
             }
         }
-        return failures
+        return result
     }
 
     /// 为路径生成不冲突的“副本”名称。

@@ -21,15 +21,21 @@ final class FileActions {
 
     private let browserProvider: () -> BrowserModel
     private let previewManager: PreviewManager
+    private let undoHistory: UndoHistory
 
     /// 持有运行中的命令进程，进程结束后自动释放。
     private var runningCommands: [Process] = []
 
     var presentError: (String) -> Void = { _ in }
 
-    init(browserProvider: @escaping () -> BrowserModel, preview: PreviewManager) {
+    init(
+        browserProvider: @escaping () -> BrowserModel,
+        preview: PreviewManager,
+        undoHistory: UndoHistory? = nil
+    ) {
         self.browserProvider = browserProvider
         self.previewManager = preview
+        self.undoHistory = undoHistory ?? UndoHistory()
     }
 
     convenience init(browser: BrowserModel, preview: PreviewManager) {
@@ -211,6 +217,42 @@ final class FileActions {
 
         let browserToRefresh = targetBrowser ?? currentBrowser
         browserToRefresh.refreshDirectory(directory, selecting: destination)
+
+        let source = entry.url
+        undoHistory.push("重新命名") { [weak self] in
+            self?.moveBack(from: destination, to: source, in: directory, browser: browserToRefresh)
+        }
+    }
+
+    /// 批量重命名。规则先生成计划并校验冲突，全部成功或全部回滚。
+    func renameBatch(
+        _ entries: [FileEntry],
+        using rule: BatchRenameRule,
+        in targetBrowser: BrowserModel? = nil
+    ) throws {
+        guard !entries.isEmpty else { return }
+        let items = try BatchRename.plan(entries: entries, rule: rule).get()
+        guard !items.isEmpty else { return }
+
+        try BatchRename.apply(items)
+
+        let directory = entries[0].url.deletingLastPathComponent()
+        let browserToRefresh = targetBrowser ?? currentBrowser
+        browserToRefresh.refreshDirectory(directory)
+
+        undoHistory.push("批量重新命名") { [weak self] in
+            guard let self else { return }
+            for item in items.reversed() {
+                self.moveBack(
+                    from: item.destination,
+                    to: item.source,
+                    in: directory,
+                    browser: browserToRefresh,
+                    refresh: false
+                )
+            }
+            browserToRefresh.refreshDirectory(directory)
+        }
     }
 
     func duplicate(_ entry: FileEntry, in targetBrowser: BrowserModel? = nil) {
@@ -225,10 +267,11 @@ final class FileActions {
             guard let self else { return }
             switch result {
             case .success:
-                browserToRefresh.refreshDirectory(
-                    entry.url.deletingLastPathComponent(),
-                    selecting: destination
-                )
+                let directory = entry.url.deletingLastPathComponent()
+                browserToRefresh.refreshDirectory(directory, selecting: destination)
+                self.undoHistory.push("复制副本") { [weak self] in
+                    self?.discard([destination], in: directory, browser: browserToRefresh)
+                }
             case .failure(let error):
                 self.presentError("无法复制“\(entry.name)”：\(error.localizedDescription)")
             }
@@ -246,15 +289,69 @@ final class FileActions {
         let browserToRefresh = targetBrowser ?? currentBrowser
 
         Task { [weak self] in
-            let failures = await Task.detached(priority: .userInitiated) {
-                FileImport.copy(urls, into: destinationDirectory, allowSameDirectory: allowSameDirectory)
+            let result = await Task.detached(priority: .userInitiated) {
+                FileImport.copyDetailed(urls, into: destinationDirectory, allowSameDirectory: allowSameDirectory)
             }.value
 
             guard let self else { return }
             browserToRefresh.refreshDirectory(destinationDirectory)
-            if !failures.isEmpty {
-                self.presentError("以下项目无法复制：\(failures.map { "“\($0)”" }.joined(separator: "、"))")
+            self.recordCopyUndo("拷贝", result.created, in: destinationDirectory, browser: browserToRefresh)
+            if !result.failures.isEmpty {
+                self.presentError("以下项目无法复制：\(result.failures.map { "“\($0)”" }.joined(separator: "、"))")
             }
+        }
+    }
+
+    // MARK: - Clipboard
+
+    /// ⌘C：把选中的文件写入系统剪贴板。
+    func copyItems(_ urls: [URL]) {
+        FileClipboard.write(urls)
+    }
+
+    /// ⌘V：把剪贴板中的文件复制到指定目录。
+    func paste(into directory: URL, in targetBrowser: BrowserModel? = nil) {
+        let urls = FileClipboard.readFileURLs()
+        guard !urls.isEmpty else { return }
+        pasteCopiedItems(urls, into: directory, in: targetBrowser)
+    }
+
+    func pasteCopiedItems(
+        _ urls: [URL],
+        into directory: URL,
+        in targetBrowser: BrowserModel? = nil
+    ) {
+        guard !urls.isEmpty else { return }
+        let destinationDirectory = directory.standardizedFileURL
+        let browserToRefresh = targetBrowser ?? currentBrowser
+
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                FileImport.copyDetailed(urls, into: destinationDirectory, allowSameDirectory: true)
+            }.value
+
+            guard let self else { return }
+            browserToRefresh.refreshDirectory(destinationDirectory)
+            self.recordCopyUndo("粘贴", result.created, in: destinationDirectory, browser: browserToRefresh)
+            if !result.failures.isEmpty {
+                self.presentError("以下项目无法粘贴：\(result.failures.map { "“\($0)”" }.joined(separator: "、"))")
+            }
+        }
+    }
+
+    func undoLastAction() {
+        undoHistory.undo()
+    }
+
+    private func recordCopyUndo(
+        _ title: String,
+        _ created: [URL],
+        in directory: URL,
+        browser: BrowserModel
+    ) {
+        guard !created.isEmpty else { return }
+        undoHistory.push(title) { [weak self] in
+            self?.discard(created, in: directory, browser: browser)
         }
     }
 
@@ -264,13 +361,26 @@ final class FileActions {
 
         Task { [weak self] in
             let result = await Task.detached(priority: .userInitiated) {
-                Result { try FileManager.default.trashItem(at: entry.url, resultingItemURL: nil) }
+                () -> Result<URL?, Error> in
+                var trashedURL: NSURL?
+                do {
+                    try FileManager.default.trashItem(at: entry.url, resultingItemURL: &trashedURL)
+                    return .success(trashedURL as URL?)
+                } catch {
+                    return .failure(error)
+                }
             }.value
 
             guard let self else { return }
             switch result {
-            case .success:
+            case .success(let trashedURL):
                 browserToRefresh.refreshDirectory(parent)
+                if let trashedURL {
+                    let original = entry.url
+                    self.undoHistory.push("移到废纸篓") { [weak self] in
+                        self?.restoreTrashed(trashedURL, to: original, browser: browserToRefresh)
+                    }
+                }
             case .failure(let error):
                 self.presentError("无法移到废纸篓：\(error.localizedDescription)")
             }
@@ -283,8 +393,81 @@ final class FileActions {
         do {
             try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
             browserToRefresh.refreshDirectory(directory, selecting: destination)
+            undoHistory.push("新建文件夹") { [weak self] in
+                self?.discard([destination], in: directory, browser: browserToRefresh)
+            }
         } catch {
             presentError("无法新建文件夹：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Archive
+
+    /// 解压到压缩包所在目录（即当前目录）。
+    func extractArchive(_ entry: FileEntry, in targetBrowser: BrowserModel? = nil) {
+        guard ArchiveExtractor.canExtract(entry.url) else {
+            presentError(ArchiveError.unsupportedFormat(entry.name).localizedDescription)
+            return
+        }
+
+        let directory = entry.url.deletingLastPathComponent()
+        let browserToRefresh = targetBrowser ?? currentBrowser
+
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try ArchiveExtractor.extract(entry.url, into: directory) }
+            }.value
+
+            guard let self else { return }
+            switch result {
+            case .success:
+                browserToRefresh.refreshDirectory(directory, selecting: entry.url)
+            case .failure(let error):
+                self.presentError("无法解压“\(entry.name)”：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    // MARK: - Undo helpers
+
+    private func discard(_ urls: [URL], in directory: URL, browser: BrowserModel) {
+        Task {
+            await Task.detached(priority: .userInitiated) {
+                for url in urls {
+                    try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                }
+            }.value
+            browser.refreshDirectory(directory)
+        }
+    }
+
+    private func moveBack(
+        from url: URL,
+        to original: URL,
+        in directory: URL,
+        browser: BrowserModel,
+        refresh: Bool = true
+    ) {
+        do {
+            try FileManager.default.moveItem(at: url, to: original)
+            if refresh {
+                browser.refreshDirectory(directory, selecting: original)
+            }
+        } catch {
+            presentError("无法撤销：\(error.localizedDescription)")
+        }
+    }
+
+    private func restoreTrashed(_ trashed: URL, to original: URL, browser: BrowserModel) {
+        do {
+            if FileManager.default.fileExists(atPath: original.path) {
+                presentError("无法撤销：“\(original.lastPathComponent)”已被其他文件占用。")
+                return
+            }
+            try FileManager.default.moveItem(at: trashed, to: original)
+            browser.refreshDirectory(original.deletingLastPathComponent(), selecting: original)
+        } catch {
+            presentError("无法撤销：\(error.localizedDescription)")
         }
     }
 

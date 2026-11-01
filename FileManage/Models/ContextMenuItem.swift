@@ -12,6 +12,7 @@ enum ContextMenuItemID: String, Codable, CaseIterable, Identifiable, Sendable {
     case duplicate
     case copyPath
     case showInTerminal
+    case unzip
     case moveToTrash
 
     var id: String { rawValue }
@@ -29,6 +30,7 @@ enum ContextMenuItemID: String, Codable, CaseIterable, Identifiable, Sendable {
         case .duplicate: "复制副本"
         case .copyPath: "拷贝路径"
         case .showInTerminal: "在终端中打开"
+        case .unzip: "解压缩"
         case .moveToTrash: "移到废纸篓"
         }
     }
@@ -46,6 +48,7 @@ enum ContextMenuItemID: String, Codable, CaseIterable, Identifiable, Sendable {
         case .duplicate: "plus.square.on.square"
         case .copyPath: "doc.on.doc"
         case .showInTerminal: "terminal"
+        case .unzip: "doc.zipper"
         case .moveToTrash: "trash"
         }
     }
@@ -67,6 +70,7 @@ struct ContextMenuEntry: Codable, Identifiable, Hashable, Sendable {
         .init(id: .duplicate, isEnabled: true),
         .init(id: .copyPath, isEnabled: true),
         .init(id: .showInTerminal, isEnabled: true),
+        .init(id: .unzip, isEnabled: true),
         .init(id: .moveToTrash, isEnabled: true)
     ]
 }

@@ -65,6 +65,16 @@ struct DetailView: View {
         }
 
         ToolbarItemGroup(placement: .primaryAction) {
+            // 剪贴板中有文件时才出现，点击把文件粘贴到当前目录。
+            if app.clipboard.hasCopiedFiles {
+                Button {
+                    app.pasteIntoCurrentDirectory()
+                } label: {
+                    Image(systemName: "doc.on.clipboard")
+                }
+                .help("粘贴到当前目录 (⌘V)")
+            }
+
             Button {
                 app.tabManager.activeTab.toggleDualPane()
             } label: {
