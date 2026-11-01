@@ -67,13 +67,16 @@ struct ContentView: View {
         }
     }
 
-    /// 当前窗口所有标签页、双栏两侧正在显示的目录，交给 FSEvents 监听。
+    /// 当前窗口所有标签页、双栏两侧正在显示的目录，以及列表里展开的子目录，交给 FSEvents 监听。
     private var watchedDirectories: Set<String> {
         var paths: Set<String> = []
         for tab in app.tabManager.tabs {
             for browser in [tab.leftBrowser, tab.rightBrowser] {
                 for column in browser.columns {
                     paths.insert(column.url.path)
+                }
+                for directory in browser.expandedDirectories {
+                    paths.insert(directory.path)
                 }
             }
         }

@@ -173,6 +173,12 @@ final class AppState {
                     DirectoryLoader.shared.invalidate(column.url)
                     browser.refreshDirectory(column.url)
                 }
+                for directory in browser.expandedDirectories {
+                    let resolved = directory.resolvingSymlinksInPath().canonicalFilePath
+                    guard changedDirectories.contains(resolved) else { continue }
+                    DirectoryLoader.shared.invalidate(directory)
+                    browser.reloadExpandedSubtree(directory)
+                }
             }
         }
     }
