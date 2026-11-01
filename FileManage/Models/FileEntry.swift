@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// 文件浏览器中的一项。只保存列表渲染需要的轻量信息，
 /// 详细元数据（尺寸、日期等）按需再取，避免大目录下的额外系统调用。
@@ -8,6 +9,29 @@ struct FileEntry: Identifiable, Hashable, Sendable {
     let isDirectory: Bool
     let isPackage: Bool
     let isHidden: Bool
+    let fileSize: Int64?
+    let modificationDate: Date?
+    let contentType: UTType?
+
+    init(
+        url: URL,
+        name: String,
+        isDirectory: Bool,
+        isPackage: Bool,
+        isHidden: Bool,
+        fileSize: Int64? = nil,
+        modificationDate: Date? = nil,
+        contentType: UTType? = nil
+    ) {
+        self.url = url
+        self.name = name
+        self.isDirectory = isDirectory
+        self.isPackage = isPackage
+        self.isHidden = isHidden
+        self.fileSize = fileSize
+        self.modificationDate = modificationDate
+        self.contentType = contentType
+    }
 
     var id: URL { url }
 

@@ -50,7 +50,10 @@ final class DirectoryLoader: @unchecked Sendable {
 
     private static func load(url: URL) -> DirectoryLoadResult {
         do {
-            let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey]
+            let keys: Set<URLResourceKey> = [
+                .isDirectoryKey, .isPackageKey,
+                .fileSizeKey, .contentModificationDateKey, .contentTypeKey
+            ]
             let fileURLs = try FileManager.default.contentsOfDirectory(
                 at: url,
                 includingPropertiesForKeys: Array(keys),
@@ -63,13 +66,17 @@ final class DirectoryLoader: @unchecked Sendable {
             for fileURL in fileURLs {
                 let values = try? fileURL.resourceValues(forKeys: keys)
                 let name = fileURL.lastPathComponent
+                let isDirectory = values?.isDirectory ?? false
                 entries.append(
                     FileEntry(
                         url: fileURL,
                         name: name,
-                        isDirectory: values?.isDirectory ?? false,
+                        isDirectory: isDirectory,
                         isPackage: values?.isPackage ?? false,
-                        isHidden: name.hasPrefix(".")
+                        isHidden: name.hasPrefix("."),
+                        fileSize: isDirectory ? nil : Int64(values?.fileSize ?? 0),
+                        modificationDate: values?.contentModificationDate,
+                        contentType: values?.contentType
                     )
                 )
             }
