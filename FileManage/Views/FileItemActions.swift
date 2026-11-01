@@ -1,0 +1,226 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - 右键菜单
+
+/// 文件项的右键菜单。四种视图共用，保证行为一致。
+struct FileContextMenu: View {
+    @Environment(AppState.self) private var app
+
+    let entry: FileEntry
+    let browser: BrowserModel
+    var tab: TabItem? = nil
+    var pane: TabItem.Pane? = nil
+
+    var body: some View {
+        if let tab, tab.isDualPane, let pane {
+            Button(pane == .left ? "复制到右栏" : "复制到左栏") {
+                copySelectionToOtherPane(from: pane)
+            }
+            Divider()
+        }
+
+        let settings = app.settings
+        let items = settings.contextMenuItems.filter(\.isEnabled).filter { item in
+            switch item.id {
+            case .openWithCommand:
+                return entry.isBrowsableDirectory && settings.openCommands.contains(where: \.isRunnable)
+            case .addToFavorites:
+                return entry.isBrowsableDirectory
+            case .unzip:
+                return ArchiveExtractor.canExtract(entry.url)
+            default:
+                return true
+            }
+        }
+
+        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            if item.id == .moveToTrash && index > 0 && index == items.count - 1 {
+                Divider()
+            }
+            menuItem(item.id)
+        }
+    }
+
+    @ViewBuilder
+    private func menuItem(_ item: ContextMenuItemID) -> some View {
+        let settings = app.settings
+        switch item {
+        case .open:
+            Button("打开") { app.actions.open(entry) }
+        case .openWith:
+            Menu("打开方式") {
+                let applications = app.actions.applications(for: entry)
+                ForEach(Array(applications.prefix(12)), id: \.self) { application in
+                    Button(application.deletingPathExtension().lastPathComponent) {
+                        app.actions.open(entry, with: application)
+                    }
+                }
+                if applications.isEmpty {
+                    Text("没有可用的应用")
+                }
+                Divider()
+                Button("其他…") { chooseApplication() }
+            }
+        case .openWithCommand:
+            Menu("用命令打开") {
+                ForEach(settings.openCommands.filter(\.isRunnable)) { command in
+                    Button(command.name.isEmpty ? command.command : command.name) {
+                        app.actions.runOpenCommand(command.command, in: entry.url)
+                    }
+                }
+            }
+        case .addToFavorites:
+            if settings.isFavorite(entry.url) {
+                Button("从收藏中移除") { settings.removeFavorite(entry.url) }
+            } else {
+                Button("添加到收藏") { settings.addFavorite(entry.url) }
+            }
+        case .quickLook:
+            Button("快速查看") { app.actions.preview(entry) }
+        case .revealInFinder:
+            Button("在访达中显示") { app.actions.revealInFinder(entry) }
+        case .getInfo:
+            Button("显示简介") { app.actions.showInfo(entry) }
+        case .rename:
+            Button("重新命名") { app.beginRenaming(entry, in: browser) }
+        case .duplicate:
+            Button("复制副本") { app.actions.duplicate(entry, in: browser) }
+        case .copyPath:
+            Button("拷贝路径") { app.actions.copyPath(entry) }
+        case .showInTerminal:
+            Button("在终端中打开") { app.actions.openInTerminal(entry) }
+        case .unzip:
+            Button("解压缩") { app.actions.extractArchive(entry, in: browser) }
+        case .moveToTrash:
+            Button("移到废纸篓", role: .destructive) { app.actions.moveToTrash(entry, in: browser) }
+        }
+    }
+
+    private func copySelectionToOtherPane(from currentPane: TabItem.Pane) {
+        guard let tab else { return }
+        let targetBrowser = currentPane == .left ? tab.rightBrowser : tab.leftBrowser
+        guard let destinationDirectory = targetBrowser.activeDirectory ?? targetBrowser.rootURL else { return }
+
+        let urls = draggedURLs(for: entry, in: browser.activeColumn)
+        app.actions.copyFiles(urls, into: destinationDirectory, in: targetBrowser, allowSameDirectory: true)
+    }
+
+    private func chooseApplication() {
+        let panel = NSOpenPanel()
+        panel.title = "选择用于打开“\(entry.name)”的应用"
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+
+        guard panel.runModal() == .OK, let application = panel.url else { return }
+        app.actions.open(entry, with: application)
+    }
+}
+
+// MARK: - 拖拽与放置
+
+/// 拖拽已选中的行时带上整列选择，否则只拖拽被拖的那一行。
+func draggedURLs(for entry: FileEntry, in column: BrowserModel.Column?) -> [URL] {
+    guard let column else { return [entry.url] }
+    let selected = column.selection
+    guard selected.contains(entry.url) else { return [entry.url] }
+    return column.entries.map(\.url).filter { selected.contains($0) }
+}
+
+/// 接收从访达、其他应用以及应用内拖入的文件，复制到目标目录。
+@MainActor
+func acceptDrop(
+    _ providers: [NSItemProvider],
+    into directory: URL,
+    app: AppState,
+    browser: BrowserModel
+) -> Bool {
+    guard !providers.isEmpty else { return false }
+
+    let group = DispatchGroup()
+    let lock = NSLock()
+    var urls: [URL] = []
+
+    for provider in providers {
+        group.enter()
+        if provider.hasItemConformingToTypeIdentifier(FileDragItem.multiFileType) {
+            provider.loadDataRepresentation(forTypeIdentifier: FileDragItem.multiFileType) { data, _ in
+                if let data,
+                   let paths = try? PropertyListSerialization.propertyList(
+                       from: data,
+                       options: [],
+                       format: nil
+                   ) as? [String] {
+                    lock.lock()
+                    urls.append(contentsOf: paths.map { URL(fileURLWithPath: $0) })
+                    lock.unlock()
+                }
+                group.leave()
+            }
+        } else {
+            _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
+                if let url = object as? URL, url.isFileURL {
+                    lock.lock()
+                    urls.append(url)
+                    lock.unlock()
+                }
+                group.leave()
+            }
+        }
+    }
+
+    group.notify(queue: .main) {
+        guard !urls.isEmpty else { return }
+        app.actions.copyFiles(urls, into: directory, in: browser, allowSameDirectory: true)
+    }
+    return true
+}
+
+// MARK: - 双击
+
+struct FileItemInteractionModifier: ViewModifier {
+    @Environment(AppState.self) private var app
+
+    let entry: FileEntry
+    let browser: BrowserModel
+    let column: BrowserModel.Column?
+    let acceptsDrop: Bool
+    let onActivate: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onDrag { FileDragItem.provider(for: draggedURLs(for: entry, in: column)) }
+            .onDrop(of: Self.dropTypes, isTargeted: nil) { providers in
+                guard acceptsDrop, entry.isBrowsableDirectory else { return false }
+                return acceptDrop(providers, into: entry.url, app: app, browser: browser)
+            }
+            .simultaneousGesture(TapGesture(count: 2).onEnded(onActivate))
+    }
+
+    static let dropTypes: [UTType] = [
+        .fileURL,
+        UTType(importedAs: FileDragItem.multiFileType)
+    ]
+}
+
+extension View {
+    func fileItemInteraction(
+        entry: FileEntry,
+        browser: BrowserModel,
+        column: BrowserModel.Column?,
+        acceptsDrop: Bool = true,
+        onActivate: @escaping () -> Void
+    ) -> some View {
+        modifier(FileItemInteractionModifier(
+            entry: entry,
+            browser: browser,
+            column: column,
+            acceptsDrop: acceptsDrop,
+            onActivate: onActivate
+        ))
+    }
+}
