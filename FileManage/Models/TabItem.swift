@@ -18,10 +18,17 @@ final class TabItem: Identifiable {
             if isDualPane {
                 leftBrowser.allowsColumnExpansion = false
                 rightBrowser.allowsColumnExpansion = false
+                // 双栏不提供分栏视图：半屏宽下它已退化成单列。
+                if leftBrowser.viewMode == .columns {
+                    leftBrowser.setViewMode(.list)
+                }
                 leftBrowser.collapseToActiveColumn()
                 if rightBrowser.rootURL == nil {
                     let initialURL = leftBrowser.activeDirectory ?? leftBrowser.rootURL ?? FileManager.default.homeDirectoryForCurrentUser
                     rightBrowser.navigate(to: initialURL)
+                }
+                if rightBrowser.viewMode == .columns {
+                    rightBrowser.setViewMode(.list)
                 }
                 rightBrowser.collapseToActiveColumn()
             } else {

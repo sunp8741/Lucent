@@ -30,11 +30,16 @@ final class BrowserModel {
     var focusRequest: UUID?
     /// 是否在单选目录时自动在右侧追加新列。双栏模式下为 false（单列浏览，双击进入）。
     var allowsColumnExpansion: Bool = true
+    /// 当前显示形态。非分栏视图只渲染第一列。
+    var viewMode: ViewMode = .list
+    var sortDescriptor = FileSortDescriptor()
 
     @ObservationIgnored private let loader: DirectoryLoader
+    @ObservationIgnored private let settings: AppSettings
 
-    init(loader: DirectoryLoader = .shared) {
+    init(loader: DirectoryLoader = .shared, settings: AppSettings = .shared) {
         self.loader = loader
+        self.settings = settings
     }
 
     // MARK: - Derived state
@@ -91,10 +96,17 @@ final class BrowserModel {
         }
 
         rootURL = target
+        applyStoredState(for: target)
         let column = Column(url: target)
         columns = [column]
         activeColumnID = column.id
         load(column, selecting: selecting)
+    }
+
+    private func applyStoredState(for url: URL) {
+        let state = settings.viewState(for: url)
+        viewMode = state.viewMode
+        sortDescriptor = FileSortDescriptor(key: state.sortKey, ascending: state.sortAscending)
     }
 
     /// 解析“在访达中显示”的目标：目录进入，文件/包/不存在的路径打开父目录并选中。
@@ -163,6 +175,65 @@ final class BrowserModel {
         }
     }
 
+    // MARK: - View mode & sorting
+
+    func setViewMode(_ mode: ViewMode) {
+        guard mode != viewMode else { return }
+
+        // 从多列分栏切到其他视图时，以活动列为新的当前目录，且不新增历史记录。
+        if viewMode == .columns, mode != .columns, columns.count > 1,
+           let active = activeColumn {
+            let target = active.url.standardizedFileURL
+            rootURL = target
+            if historyIndex >= 0, historyIndex < history.count {
+                history[historyIndex] = target
+            }
+            var column = Column(url: target)
+            column.selection = active.selection
+            columns = [column]
+            activeColumnID = column.id
+            load(column)
+        }
+
+        viewMode = mode
+        persistViewState()
+    }
+
+    func setSortKey(_ key: FileSortKey) {
+        guard key != sortDescriptor.key else { return }
+        sortDescriptor = FileSortDescriptor(key: key, ascending: true)
+        resortAllColumns()
+        persistViewState()
+    }
+
+    func setSortAscending(_ ascending: Bool) {
+        guard ascending != sortDescriptor.ascending else { return }
+        sortDescriptor.ascending = ascending
+        resortAllColumns()
+        persistViewState()
+    }
+
+    func toggleSortDirection() {
+        sortDescriptor.ascending.toggle()
+        resortAllColumns()
+        persistViewState()
+    }
+
+    private func resortAllColumns() {
+        for index in columns.indices {
+            columns[index].entries = sortFileEntries(columns[index].entries, by: sortDescriptor)
+        }
+    }
+
+    private func persistViewState() {
+        guard let rootURL else { return }
+        settings.updateViewState(for: rootURL) { state in
+            state.viewMode = viewMode
+            state.sortKey = sortDescriptor.key
+            state.sortAscending = sortDescriptor.ascending
+        }
+    }
+
     // MARK: - Column selection
 
     /// 用户在某列中选择了一项或多项：更新选择、截断更深列，并在只选中一个目录时展开下一列。
@@ -184,8 +255,8 @@ final class BrowserModel {
             columns.removeSubrange((index + 1)...)
         }
 
-        // 双栏模式下不自动追加展开列，用户只能双击进入目录。
-        guard allowsColumnExpansion else { return }
+        // 双栏模式下不自动追加展开列，用户只能双击进入目录；非分栏视图同样不追加。
+        guard allowsColumnExpansion, viewMode == .columns else { return }
 
         // 多选时不展开下一列，避免一次选中多个条目时不断追加列。
         guard selection.count == 1,
@@ -222,18 +293,19 @@ final class BrowserModel {
 
             switch result {
             case .success(let entries):
-                self.columns[index].entries = entries
+                let sorted = sortFileEntries(entries, by: self.sortDescriptor)
+                self.columns[index].entries = sorted
                 self.columns[index].errorMessage = nil
 
                 // 新建/重命名后，等条目真正进入列表再落选中，避免 List 在数据刷新时把选中清空。
                 if let selecting,
-                   let matchingEntry = entries.first(where: { $0.url.hasSameFileLocation(as: selecting) }) {
+                   let matchingEntry = sorted.first(where: { $0.url.hasSameFileLocation(as: selecting) }) {
                     self.columns[index].selection = [matchingEntry.url]
                     self.activeColumnID = columnID
                 } else {
                     // 刷新后移除已不存在的选中项，保留仍然有效的选择。
                     let valid = self.columns[index].selection.filter { selected in
-                        entries.contains { $0.url.hasSameFileLocation(as: selected) }
+                        sorted.contains { $0.url.hasSameFileLocation(as: selected) }
                     }
                     if valid.count != self.columns[index].selection.count {
                         self.columns[index].selection = valid
