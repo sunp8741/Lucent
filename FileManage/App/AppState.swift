@@ -115,9 +115,8 @@ final class AppState {
         let selectedURLs = target.activeSelectionURLs
 
         if selectedURLs.count > 1,
-           selectedURLs.contains(where: { $0.hasSameFileLocation(as: entry.url) }),
-           let column = target.activeColumn {
-            let entries = column.entries.filter { candidate in
+           selectedURLs.contains(where: { $0.hasSameFileLocation(as: entry.url) }) {
+            let entries = target.visibleEntries.filter { candidate in
                 selectedURLs.contains { $0.hasSameFileLocation(as: candidate.url) }
             }
             batchRenamingContext = BatchRenamingContext(entries: entries, targetBrowser: target)

@@ -53,14 +53,22 @@ final class BrowserModel {
 
     var activeSelection: FileEntry? {
         guard let column = activeColumn, !column.selection.isEmpty else { return nil }
-        // 多选时按列内顺序取第一个，作为预览、重命名等单项目操作的落点。
-        return column.entries.first { column.selection.contains($0.url) }
+        // 多选时按可见顺序取第一个，作为预览、重命名等单项目操作的落点。
+        // 用路径比较而不是 URL 相等：选中项可能来自 reveal 等外部来源，
+        // 前缀可能是 /var 而目录读取结果是 /private/var。
+        return visibleEntries.first { entry in
+            column.selection.contains { $0.hasSameFileLocation(as: entry.url) }
+        } ?? column.entries.first { entry in
+            column.selection.contains { $0.hasSameFileLocation(as: entry.url) }
+        }
     }
 
-    /// 当前列的全部选中项，按列内顺序排列，供拖拽等批量操作使用。
+    /// 当前列的全部选中项，按可见顺序排列，供拖拽等批量操作使用。
     var activeSelectionURLs: [URL] {
         guard let column = activeColumn else { return [] }
-        return column.entries.map(\.url).filter { column.selection.contains($0) }
+        return visibleEntries.map(\.url).filter { url in
+            column.selection.contains { $0.hasSameFileLocation(as: url) }
+        }
     }
 
     var activeDirectory: URL? {
@@ -97,6 +105,9 @@ final class BrowserModel {
 
         rootURL = target
         applyStoredState(for: target)
+        expandedDirectories.removeAll()
+        childEntries.removeAll()
+        loadingExpansions.removeAll()
         let column = Column(url: target)
         columns = [column]
         activeColumnID = column.id
@@ -175,6 +186,124 @@ final class BrowserModel {
         }
     }
 
+    // MARK: - Expanded tree
+
+    struct VisibleRow: Identifiable {
+        enum Content {
+            case entry(FileEntry)
+            case loading(URL)
+        }
+        let content: Content
+        let depth: Int
+
+        var id: String {
+            switch content {
+            case .entry(let entry): entry.url.path
+            case .loading(let url): "loading:" + url.path
+            }
+        }
+    }
+
+    private(set) var expandedDirectories: Set<URL> = []
+    private var childEntries: [URL: [FileEntry]] = [:]
+    private var loadingExpansions: Set<URL> = []
+
+    /// 当前列的条目加上所有展开节点的子项，按展开顺序扁平化。
+    var visibleRows: [VisibleRow] {
+        guard let column = activeColumn else { return [] }
+        var rows: [VisibleRow] = []
+        for entry in column.entries {
+            rows.append(VisibleRow(content: .entry(entry), depth: 0))
+            appendChildren(of: entry, depth: 1, into: &rows)
+        }
+        return rows
+    }
+
+    /// 只含已加载的条目，供选中解析与文件操作使用。
+    var visibleEntries: [FileEntry] {
+        visibleRows.compactMap { row in
+            if case .entry(let entry) = row.content { return entry }
+            return nil
+        }
+    }
+
+    private func appendChildren(of entry: FileEntry, depth: Int, into rows: inout [VisibleRow]) {
+        let key = entry.url.standardizedFileURL
+        guard entry.isBrowsableDirectory, expandedDirectories.contains(key) else { return }
+        if let children = childEntries[key] {
+            for child in children {
+                rows.append(VisibleRow(content: .entry(child), depth: depth))
+                appendChildren(of: child, depth: depth + 1, into: &rows)
+            }
+        } else if loadingExpansions.contains(key) {
+            rows.append(VisibleRow(content: .loading(key), depth: depth))
+        }
+    }
+
+    func isExpanded(_ url: URL) -> Bool {
+        expandedDirectories.contains(url.standardizedFileURL)
+    }
+
+    func children(of url: URL) -> [FileEntry]? {
+        childEntries[url.standardizedFileURL]
+    }
+
+    func toggleExpanded(_ url: URL) {
+        let target = url.standardizedFileURL
+        if expandedDirectories.contains(target) {
+            expandedDirectories.remove(target)
+            return
+        }
+        expandedDirectories.insert(target)
+        guard childEntries[target] == nil, !loadingExpansions.contains(target) else { return }
+
+        loadingExpansions.insert(target)
+        let loader = loader
+        Task { [weak self] in
+            let result = await loader.entries(for: target)
+            guard let self else { return }
+            self.loadingExpansions.remove(target)
+            guard self.expandedDirectories.contains(target) else { return }
+            switch result {
+            case .success(let entries):
+                self.childEntries[target] = sortFileEntries(entries, by: self.sortDescriptor)
+            case .failure:
+                self.childEntries.removeValue(forKey: target)
+                self.expandedDirectories.remove(target)
+            }
+        }
+    }
+
+    /// 丢弃并以最新内容重新读取以 `url` 为根的展开子树。
+    func reloadExpandedSubtree(_ url: URL) {
+        let target = url.standardizedFileURL
+        let affected = childEntries.keys.filter { $0.path.hasPrefix(target.path) }
+        for key in affected { childEntries.removeValue(forKey: key) }
+
+        let matching = expandedDirectories.filter { $0.path.hasPrefix(target.path) }
+        guard !matching.isEmpty else { return }
+
+        let loader = loader
+        for directory in matching {
+            // 目录可能已被删除或改动，必须绕过缓存重新读盘。
+            loader.invalidate(directory)
+            loadingExpansions.insert(directory)
+            Task { [weak self] in
+                let result = await loader.entries(for: directory)
+                guard let self else { return }
+                self.loadingExpansions.remove(directory)
+                guard self.expandedDirectories.contains(directory) else { return }
+                switch result {
+                case .success(let entries):
+                    self.childEntries[directory] = sortFileEntries(entries, by: self.sortDescriptor)
+                case .failure:
+                    self.childEntries.removeValue(forKey: directory)
+                    self.expandedDirectories.remove(directory)
+                }
+            }
+        }
+    }
+
     // MARK: - View mode & sorting
 
     func setViewMode(_ mode: ViewMode) {
@@ -222,6 +351,9 @@ final class BrowserModel {
     private func resortAllColumns() {
         for index in columns.indices {
             columns[index].entries = sortFileEntries(columns[index].entries, by: sortDescriptor)
+        }
+        for (key, value) in childEntries {
+            childEntries[key] = sortFileEntries(value, by: sortDescriptor)
         }
     }
 
@@ -296,6 +428,9 @@ final class BrowserModel {
                 let sorted = sortFileEntries(entries, by: self.sortDescriptor)
                 self.columns[index].entries = sorted
                 self.columns[index].errorMessage = nil
+                for (key, value) in self.childEntries {
+                    self.childEntries[key] = sortFileEntries(value, by: self.sortDescriptor)
+                }
 
                 // 新建/重命名后，等条目真正进入列表再落选中，避免 List 在数据刷新时把选中清空。
                 if let selecting,
@@ -303,9 +438,10 @@ final class BrowserModel {
                     self.columns[index].selection = [matchingEntry.url]
                     self.activeColumnID = columnID
                 } else {
-                    // 刷新后移除已不存在的选中项，保留仍然有效的选择。
+                    // 刷新后移除已不存在的选中项，保留仍然有效的选择（含展开出来的子项）。
+                    let candidates = sorted + self.childEntries.values.flatMap { $0 }
                     let valid = self.columns[index].selection.filter { selected in
-                        sorted.contains { $0.url.hasSameFileLocation(as: selected) }
+                        candidates.contains { $0.url.hasSameFileLocation(as: selected) }
                     }
                     if valid.count != self.columns[index].selection.count {
                         self.columns[index].selection = valid
