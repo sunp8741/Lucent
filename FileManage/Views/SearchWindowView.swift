@@ -1,0 +1,390 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// 独立搜索窗口：与 QSpace 的「聚焦搜索」一致，输入即搜、结果实时增量更新。
+struct SearchWindowView: View {
+    @Bindable var session: SearchSession
+    let appState: AppState
+    var openFolder: (URL) -> Void
+    var close: () -> Void
+    var togglePreview: ([URL]) -> Void
+
+    @State private var selection: Set<URL> = []
+    @FocusState private var inputFocused: Bool
+
+    private let locationWidth: CGFloat = 220
+    private let sizeWidth: CGFloat = 90
+    private let dateWidth: CGFloat = 130
+
+    var body: some View {
+        VStack(spacing: 0) {
+            searchBar
+            optionsBar
+            Divider()
+            header
+            Divider()
+            content
+            Divider()
+            statusBar
+        }
+        .frame(minWidth: 680, minHeight: 420)
+        .defaultFocus($inputFocused, true)
+        .onAppear {
+            // 窗口刚显示时 SwiftUI 还没把焦点交给输入框，下一轮 runloop 再设置。
+            DispatchQueue.main.async { inputFocused = true }
+        }
+        .onChange(of: session.focusRequest) { _, _ in inputFocused = true }
+    }
+
+    // MARK: - Search bar
+
+    private var searchBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.secondary)
+
+            TextField("聚焦搜索", text: $session.query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 17))
+                .focused($inputFocused)
+                .onSubmit { session.searchNow() }
+
+            scopeMenu
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+    }
+
+    private var scopeMenu: some View {
+        Menu {
+            scopeButton(.currentFolder, detail: currentFolderName)
+            scopeButton(.workspace, detail: "\(appState.tabManager.tabs.count) 个标签页")
+            scopeButton(.global, detail: "所有可访问位置")
+            if let url = session.scope.customURL {
+                Button {
+                    session.setCustomScope(url)
+                } label: {
+                    Label("\(url.lastPathComponent)（已选）", systemImage: "checkmark")
+                }
+            }
+            Divider()
+            Button("选择文件夹…") { chooseFolder() }
+        } label: {
+            HStack(spacing: 3) {
+                Text(session.scopeTitle)
+                    .font(.system(size: 12))
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("搜索范围")
+    }
+
+    private func scopeButton(_ scope: SearchScope, detail: String) -> some View {
+        Button {
+            session.scope = scope
+        } label: {
+            if session.scope == scope {
+                Label("\(scopeTitle(for: scope))（\(detail)）", systemImage: "checkmark")
+            } else {
+                Text("\(scopeTitle(for: scope))（\(detail)）")
+            }
+        }
+    }
+
+    private func scopeTitle(for scope: SearchScope) -> String {
+        switch scope {
+        case .currentFolder: "当前路径"
+        case .workspace: "当前工作区"
+        case .global: "全局"
+        case .custom: "所选文件夹"
+        }
+    }
+
+    private var currentFolderName: String {
+        appState.browser.activeDirectory?.lastPathComponent
+            ?? appState.browser.rootURL?.lastPathComponent
+            ?? "未选择目录"
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "搜索"
+        panel.message = "选择要搜索的文件夹"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        session.setCustomScope(url)
+    }
+
+    // MARK: - Options
+
+    private var optionsBar: some View {
+        HStack(spacing: 14) {
+            Toggle("名称", isOn: $session.matchesName)
+                .toggleStyle(.checkbox)
+            Toggle("内容", isOn: $session.matchesContent)
+                .toggleStyle(.checkbox)
+                .help("在文本文件内容中搜索，最多读取 \(SearchEngine.maxContentBytes / 1024 / 1024) MB")
+
+            HStack(spacing: 4) {
+                Text("种类：")
+                    .foregroundStyle(.secondary)
+                Picker("种类", selection: $session.kind) {
+                    ForEach(SearchKindFilter.allCases) { kind in
+                        Text(kind.title).tag(kind)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 104)
+            }
+
+            Spacer(minLength: 0)
+
+            Text(session.scopeDetail)
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 10)
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(spacing: 0) {
+            headerButton(.name)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            headerButton(.location)
+                .frame(width: locationWidth, alignment: .leading)
+            headerButton(.size)
+                .frame(width: sizeWidth, alignment: .leading)
+            headerButton(.date)
+                .frame(width: dateWidth, alignment: .leading)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 26)
+        .background(.thinMaterial)
+    }
+
+    private func headerButton(_ key: SearchSession.SortKey) -> some View {
+        Button {
+            session.selectSort(key)
+        } label: {
+            HStack(spacing: 4) {
+                Text(key.title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                if session.sortKey == key {
+                    Image(systemName: session.sortAscending ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(session.sortKey == key ? Color.primary : Color.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Content
+
+    @ViewBuilder
+    private var content: some View {
+        if session.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            emptyState(icon: "magnifyingglass", title: "输入关键词开始搜索")
+        } else if session.isSearching && session.displayed.isEmpty {
+            VStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在搜索…")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if session.displayed.isEmpty {
+            emptyState(icon: "questionmark.folder", title: "没有找到匹配的项目")
+        } else {
+            resultList
+        }
+    }
+
+    private func emptyState(icon: String, title: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 28))
+                .foregroundStyle(.tertiary)
+            Text(title)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var resultList: some View {
+        List(selection: $selection) {
+            ForEach(session.displayed) { hit in
+                row(hit)
+                    .tag(hit.url)
+                    .listRowSeparator(.hidden)
+                    .contextMenu { contextMenu(for: hit) }
+                    .simultaneousGesture(
+                        TapGesture(count: 2).onEnded { open(hit) }
+                    )
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .onKeyPress(.return) {
+            openSelection()
+            return .handled
+        }
+        .onKeyPress(.space) {
+            previewSelection()
+            return .handled
+        }
+    }
+
+    private func row(_ hit: SearchHit) -> some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 7) {
+                Image(nsImage: IconProvider.icon(for: hit.url))
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 16, height: 16)
+                Text(hit.name)
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Text(abbreviatedPath(hit.parentPath))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(width: locationWidth, alignment: .leading)
+
+            Text(hit.isDirectory ? "--" : listSizeText(for: hit.fileEntry))
+                .frame(width: sizeWidth, alignment: .leading)
+
+            Text(listDateText(hit.modificationDate))
+                .frame(width: dateWidth, alignment: .leading)
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(.secondary)
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+    }
+
+    private func abbreviatedPath(_ path: String) -> String {
+        (path as NSString).abbreviatingWithTildeInPath
+    }
+
+    // MARK: - Selection actions
+
+    private var selectedHits: [SearchHit] {
+        session.displayed.filter { selection.contains($0.url) }
+    }
+
+    private func openSelection() {
+        guard let hit = selectedHits.first ?? session.displayed.first else { return }
+        open(hit)
+    }
+
+    private func open(_ hit: SearchHit) {
+        if hit.isDirectory && !hit.isPackage {
+            openFolder(hit.url)
+        } else {
+            NSWorkspace.shared.open(hit.url)
+        }
+    }
+
+    private func previewSelection() {
+        let urls = selectedHits.map(\.url)
+        guard !urls.isEmpty else { return }
+        togglePreview(urls)
+    }
+
+    @ViewBuilder
+    private func contextMenu(for hit: SearchHit) -> some View {
+        let targets = selection.contains(hit.url) ? selectedHits : [hit]
+
+        Button("打开") { open(hit) }
+        Button("快速查看") { togglePreview(targets.map(\.url)) }
+
+        if let first = targets.first {
+            Button("在访达中显示") {
+                appState.actions.revealInFinder(first.fileEntry)
+            }
+            Button("拷贝路径") {
+                appState.actions.copyPath(first.fileEntry)
+            }
+            if first.isDirectory && !first.isPackage {
+                Button("在终端中打开") {
+                    appState.actions.openInTerminal(directory: first.url)
+                }
+            }
+
+            Divider()
+
+            Button("移到废纸篓") {
+                for target in targets {
+                    appState.actions.moveToTrash(target.fileEntry, in: appState.browser)
+                }
+                selection.subtract(targets.map(\.url))
+                session.searchNow()
+            }
+        }
+    }
+
+    // MARK: - Status
+
+    private var statusBar: some View {
+        HStack(spacing: 8) {
+            if session.isSearching {
+                ProgressView()
+                    .controlSize(.mini)
+            }
+
+            Text(statusText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Spacer(minLength: 0)
+
+            if session.truncated {
+                Text("结果过多，仅显示前 20,000 项")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 28)
+    }
+
+    private var statusText: String {
+        if session.isSearching {
+            return "正在搜索… 已找到 \(session.results.count) 项"
+        }
+        if !session.hasSearched {
+            return "共 \(session.results.count) 个项目"
+        }
+        if session.displayed.isEmpty {
+            return "共 0 个项目"
+        }
+        return "共 \(session.results.count) 个项目"
+    }
+}

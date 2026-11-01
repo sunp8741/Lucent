@@ -131,6 +131,7 @@ struct ContentView: View {
         result.openInTerminal = { if let selection { actions.openInTerminal(selection) } }
         result.newFolder = { actions.createFolder(in: directory) }
         result.refresh = { browser.reloadAll() }
+        result.search = { SearchWindowManager.shared.show(for: app) }
         result.goBack = { browser.goBack() }
         result.goForward = { browser.goForward() }
         result.goUp = { browser.focusPreviousColumn() }

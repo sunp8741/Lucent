@@ -67,6 +67,13 @@ struct DetailView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             ViewModeMenu()
 
+            Button {
+                SearchWindowManager.shared.show(for: app)
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .help("搜索 (⌘F)")
+
             // 剪贴板中有文件时才出现，点击把文件粘贴到当前目录。
             if app.clipboard.hasCopiedFiles {
                 Button {

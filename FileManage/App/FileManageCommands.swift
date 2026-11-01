@@ -24,6 +24,7 @@ struct BrowserCommandActions {
 
     var newFolder: () -> Void = {}
     var refresh: () -> Void = {}
+    var search: () -> Void = {}
     var goBack: () -> Void = {}
     var goForward: () -> Void = {}
     var goUp: () -> Void = {}
@@ -135,6 +136,13 @@ struct FileManageCommands: Commands {
             }
             .keyboardShortcut("z")
             .disabled(!(actions?.canUndo ?? false))
+        }
+
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("查找") { actions?.search() }
+                .keyboardShortcut("f")
+                .disabled(actions == nil)
         }
 
         CommandGroup(replacing: .newItem) {
