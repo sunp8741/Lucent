@@ -136,7 +136,10 @@ final class AppSettings {
         static let contextMenuItems = "settings.contextMenuItems"
         static let favoriteLocations = "settings.favoriteLocations"
         static let openCommands = "settings.openCommands"
+        static let directoryViewStates = "settings.directoryViewStates"
     }
+
+    static let maxDirectoryStates = 500
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -206,6 +209,10 @@ final class AppSettings {
         didSet { saveJSON(openCommands, forKey: Keys.openCommands) }
     }
 
+    /// 每个目录记住的视图与排序。刻意不加观察：读写由 BrowserModel 主动触发，
+    /// 否则另一栏或另一窗口的写入会连带重绘本栏。
+    @ObservationIgnored private var directoryStates: [String: DirectoryViewState]
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.showHiddenFiles = defaults.object(forKey: Keys.showHiddenFiles) as? Bool ?? false
@@ -219,6 +226,37 @@ final class AppSettings {
         self.contextMenuItems = Self.loadContextMenuItems(from: defaults)
         self.favoriteLocations = Self.loadJSON([FavoriteLocation].self, from: defaults, forKey: Keys.favoriteLocations) ?? []
         self.openCommands = Self.loadJSON([OpenCommand].self, from: defaults, forKey: Keys.openCommands) ?? []
+        self.directoryStates = Self.loadJSON(
+            [String: DirectoryViewState].self,
+            from: defaults,
+            forKey: Keys.directoryViewStates
+        ) ?? [:]
+    }
+
+    // MARK: - Per-directory view state
+
+    func viewState(for url: URL) -> DirectoryViewState {
+        directoryStates[url.standardizedFileURL.path] ?? DirectoryViewState()
+    }
+
+    func updateViewState(for url: URL, _ mutate: (inout DirectoryViewState) -> Void) {
+        let key = url.standardizedFileURL.path
+        var state = directoryStates[key] ?? DirectoryViewState()
+        mutate(&state)
+        state.lastUsed = .now
+        directoryStates[key] = state
+        trimDirectoryStatesIfNeeded()
+        saveJSON(directoryStates, forKey: Keys.directoryViewStates)
+    }
+
+    private func trimDirectoryStatesIfNeeded() {
+        guard directoryStates.count > Self.maxDirectoryStates else { return }
+        let overflow = directoryStates.count - Self.maxDirectoryStates
+        let oldest = directoryStates
+            .sorted { $0.value.lastUsed < $1.value.lastUsed }
+            .prefix(overflow)
+            .map(\.key)
+        for key in oldest { directoryStates.removeValue(forKey: key) }
     }
 
     // MARK: - Sidebar
