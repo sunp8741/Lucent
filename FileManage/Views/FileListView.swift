@@ -15,6 +15,7 @@ struct FileListView: View {
     @State private var sizeWidth: CGFloat = 90
     @State private var kindWidth: CGFloat = 110
     @State private var dragStartWidth: CGFloat?
+    @State private var scrollTarget: URL?
 
     private var settings: AppSettings { app.settings }
 
@@ -38,6 +39,24 @@ struct FileListView: View {
             content
         }
         .background(Color(nsColor: .controlBackgroundColor))
+        .task(id: browser.activeColumn?.scrollRequest) {
+            guard let request = browser.activeColumn?.scrollRequest else { return }
+            // 等 List 完成一次布局后再滚动到目标。
+            try? await Task.sleep(for: .milliseconds(60))
+
+            let targetRow = rows.firstIndex { row in
+                if case .entry(let entry) = row.content { return entry.url == request }
+                return false
+            }
+            if let targetRow {
+                ListScrollHelper.scrollToRow(targetRow, rowCount: rows.count)
+            }
+            scrollTarget = request
+
+            if let columnID = browser.activeColumn?.id {
+                browser.consumeScrollRequest(in: columnID)
+            }
+        }
     }
 
     // MARK: - Header
@@ -203,6 +222,7 @@ struct FileListView: View {
             }
             return .handled
         }
+        .scrollPosition(id: $scrollTarget, anchor: .center)
     }
 
     @ViewBuilder
@@ -221,6 +241,7 @@ struct FileListView: View {
         case .entry(let entry):
             entryRow(entry, depth: row.depth)
                 .tag(entry.url)
+                .id(entry.url)
                 .listRowSeparator(.hidden)
                 .contextMenu {
                     FileContextMenu(entry: entry, browser: browser, tab: tab, pane: pane)

@@ -11,6 +11,7 @@ struct BrowserColumnView: View {
     var tab: TabItem? = nil
     var pane: TabItem.Pane? = nil
     @FocusState.Binding var focusedColumnID: UUID?
+    @State private var scrollTarget: URL?
     let onFocusMove: (MoveDirection) -> Void
 
     private var effectiveBrowser: BrowserModel {
@@ -44,6 +45,16 @@ struct BrowserColumnView: View {
                 }
             }
         )
+        .task(id: column.scrollRequest) {
+            guard let request = column.scrollRequest else { return }
+            // 选中项可能是刚加载出来的，等 List 完成一次布局后再滚动。
+            try? await Task.sleep(for: .milliseconds(60))
+            if let row = visibleEntries.firstIndex(where: { $0.url == request }) {
+                ListScrollHelper.scrollToRow(row, rowCount: visibleEntries.count)
+            }
+            scrollTarget = request
+            effectiveBrowser.consumeScrollRequest(in: column.id)
+        }
     }
 
     // MARK: - Header
@@ -148,6 +159,7 @@ struct BrowserColumnView: View {
                     showsExtension: settings.showFileExtensions
                 )
                 .tag(entry.url)
+                .id(entry.url)
                 .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 8))
                 .listRowSeparator(.hidden)
                 .contextMenu {
@@ -192,6 +204,7 @@ struct BrowserColumnView: View {
             onFocusMove(.right)
             return .handled
         }
+        .scrollPosition(id: $scrollTarget, anchor: .center)
     }
 
     private var selectionBinding: Binding<Set<URL>> {

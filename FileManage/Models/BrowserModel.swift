@@ -13,6 +13,8 @@ final class BrowserModel {
         var isLoading = true
         var errorMessage: String?
         var selection: Set<URL> = []
+        /// 一次性请求：视图需要把该条目滚动到可见区域（例如“在访达中显示”之后）。
+        var scrollRequest: URL?
         var loadGeneration = 0
 
         init(url: URL) {
@@ -439,6 +441,12 @@ final class BrowserModel {
 
     // MARK: - Loading
 
+    /// 视图完成滚动后调用，清空一次性请求。
+    func consumeScrollRequest(in columnID: UUID) {
+        guard let index = columns.firstIndex(where: { $0.id == columnID }) else { return }
+        columns[index].scrollRequest = nil
+    }
+
     private func appendColumn(for url: URL) {
         let column = Column(url: url)
         columns.append(column)
@@ -473,6 +481,8 @@ final class BrowserModel {
                 if let selecting,
                    let matchingEntry = sorted.first(where: { $0.url.hasSameFileLocation(as: selecting) }) {
                     self.columns[index].selection = [matchingEntry.url]
+                    self.columns[index].scrollRequest = matchingEntry.url
+                    self.activeColumnID = columnID
                     self.activeColumnID = columnID
                 } else {
                     // 刷新后移除已不存在的选中项，保留仍然有效的选择（含展开出来的子项）。
