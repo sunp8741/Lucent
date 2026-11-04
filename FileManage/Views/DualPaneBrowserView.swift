@@ -102,14 +102,14 @@ private struct PaneView: View {
 
             Text(pane == .left ? "左栏" : "右栏")
                 .font(.caption.weight(isFocused ? .bold : .medium))
-                .foregroundStyle(isFocused ? Color.primary : Color.secondary)
+                .foregroundStyle(isFocused ? Color.appText : Color.secondary)
 
             if let dir = browser.activeDirectory ?? browser.rootURL {
                 Text("·")
                     .foregroundStyle(.tertiary)
                 Text(FileManager.default.displayName(atPath: dir.path))
                     .font(.caption)
-                    .foregroundStyle(isFocused ? Color.primary : Color.secondary)
+                    .foregroundStyle(isFocused ? Color.appText : Color.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }

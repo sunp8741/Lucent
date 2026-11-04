@@ -64,9 +64,14 @@ struct DetailView: View {
             .help("前进")
         }
 
+        // 视图切换单独成组，避免和普通操作图标挤在一起。
         ToolbarItemGroup(placement: .primaryAction) {
             ViewModeMenu()
+        }
 
+        ToolbarSpacer(.fixed)
+
+        ToolbarItemGroup(placement: .primaryAction) {
             Button {
                 SearchWindowManager.shared.show(for: app)
             } label: {
@@ -107,6 +112,12 @@ struct DetailView: View {
                 Image(systemName: "arrow.clockwise")
             }
             .help("刷新")
+        }
+
+        ToolbarSpacer(.fixed)
+
+        ToolbarItemGroup(placement: .primaryAction) {
+            MoreActionsMenu()
 
             SettingsLink {
                 Image(systemName: "gearshape")

@@ -17,13 +17,16 @@ struct ViewModeMenu: View {
                 }
             }
         } label: {
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
                 Image(systemName: browser.viewMode.symbolName)
+                    .font(.system(size: 14, weight: .regular))
+                    .frame(width: 18, height: 18)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)

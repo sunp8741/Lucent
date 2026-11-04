@@ -1,0 +1,88 @@
+import SwiftUI
+
+/// 工具栏末尾的「更多」菜单，集中放置常用文件操作与显示选项。
+struct MoreActionsMenu: View {
+    @Environment(AppState.self) private var app
+
+    private var browser: BrowserModel { app.browser }
+    private var selection: FileEntry? { browser.activeSelection }
+    private var selectedDirectory: FileEntry? {
+        guard let selection, selection.isBrowsableDirectory else { return nil }
+        return selection
+    }
+    private var directory: URL {
+        browser.activeDirectory ?? browser.rootURL ?? FileManager.default.homeDirectoryForCurrentUser
+    }
+
+    var body: some View {
+        @Bindable var settings = app.settings
+
+        Menu {
+            Button("新建文件夹") {
+                app.actions.createFolder(in: directory, in: browser)
+            }
+
+            Button("在新标签页中打开") {
+                if let selectedDirectory {
+                    app.createNewTab(url: selectedDirectory.url)
+                }
+            }
+            .disabled(selectedDirectory == nil)
+
+            Button("粘贴项目") {
+                app.pasteIntoCurrentDirectory()
+            }
+            .disabled(!app.clipboard.hasCopiedFiles)
+
+            Divider()
+
+            Button("显示简介") {
+                if let selection { app.actions.showInfo(selection) }
+            }
+            .disabled(selection == nil)
+
+            Button(quickLookTitle) {
+                if let selection { app.actions.preview(selection) }
+            }
+            .disabled(selection == nil)
+
+            Divider()
+
+            Menu("排序方式") {
+                ForEach(FileSortKey.allCases, id: \.self) { key in
+                    Toggle(key.title, isOn: Binding(
+                        get: { browser.sortDescriptor.key == key },
+                        set: { isOn in
+                            guard isOn else { return }
+                            browser.setSortKey(key)
+                        }
+                    ))
+                }
+
+                Divider()
+
+                Toggle("降序排列", isOn: sortDescendingBinding)
+            }
+
+            Menu("查看显示选项") {
+                Toggle("显示隐藏文件", isOn: $settings.showHiddenFiles)
+                Toggle("显示文件扩展名", isOn: $settings.showFileExtensions)
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .help("更多操作")
+    }
+
+    private var quickLookTitle: String {
+        guard let selection else { return "快速查看" }
+        return "快速查看“\(selection.displayName(includingExtension: true))”"
+    }
+
+    private var sortDescendingBinding: Binding<Bool> {
+        Binding(
+            get: { !browser.sortDescriptor.ascending },
+            set: { browser.setSortAscending(!$0) }
+        )
+    }
+}

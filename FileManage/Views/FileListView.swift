@@ -101,7 +101,7 @@ struct FileListView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(browser.sortDescriptor.key == key ? Color.primary : Color.secondary)
+            .foregroundStyle(browser.sortDescriptor.key == key ? Color.appText : Color.secondary)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

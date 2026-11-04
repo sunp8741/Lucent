@@ -80,7 +80,7 @@ private struct TabButton: View {
 
             Text(tab.title)
                 .font(.system(size: 12, weight: isActive ? .medium : .regular))
-                .foregroundStyle(isActive ? Color.primary : Color.secondary)
+                .foregroundStyle(isActive ? Color.appText : Color.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,7 +91,7 @@ private struct TabButton: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(isCloseHovering ? Color.primary : Color.secondary.opacity(0.8))
+                        .foregroundStyle(isCloseHovering ? Color.appText : Color.secondary.opacity(0.8))
                         .frame(width: 14, height: 14)
                         .background(
                             Circle()

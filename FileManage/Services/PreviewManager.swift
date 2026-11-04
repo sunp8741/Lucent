@@ -36,7 +36,10 @@ final class PreviewManager: NSObject, NSWindowDelegate {
         let panel = ensurePanel()
         panel.title = entry.name
         panel.subtitle = Self.subtitle(for: entry)
-        panel.contentView = NSHostingView(rootView: PreviewPanelView(entry: entry))
+        panel.contentView = NSHostingView(
+            rootView: PreviewPanelView(entry: entry)
+                .foregroundStyle(Color.appText)
+        )
 
         if activate {
             panel.makeKeyAndOrderFront(nil)

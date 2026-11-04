@@ -29,6 +29,7 @@ struct SearchWindowView: View {
             statusBar
         }
         .frame(minWidth: 680, minHeight: 420)
+        .foregroundStyle(Color.appText)
         .defaultFocus($inputFocused, true)
         .onAppear {
             // 窗口刚显示时 SwiftUI 还没把焦点交给输入框，下一轮 runloop 再设置。
@@ -192,7 +193,7 @@ struct SearchWindowView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(session.sortKey == key ? Color.primary : Color.secondary)
+            .foregroundStyle(session.sortKey == key ? Color.appText : Color.secondary)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
