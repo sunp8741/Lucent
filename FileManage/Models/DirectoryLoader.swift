@@ -57,7 +57,7 @@ final class DirectoryLoader: @unchecked Sendable {
         do {
             let keys: Set<URLResourceKey> = [
                 .isDirectoryKey, .isPackageKey,
-                .fileSizeKey, .contentModificationDateKey, .contentTypeKey
+                .fileSizeKey, .contentModificationDateKey, .contentTypeKey, .tagNamesKey
             ]
             let fileURLs = try FileManager.default.contentsOfDirectory(
                 at: url,
@@ -81,7 +81,8 @@ final class DirectoryLoader: @unchecked Sendable {
                         isHidden: name.hasPrefix("."),
                         fileSize: isDirectory ? nil : Int64(values?.fileSize ?? 0),
                         modificationDate: values?.contentModificationDate,
-                        contentType: values?.contentType
+                        contentType: values?.contentType,
+                        tagNames: values?.tagNames ?? []
                     )
                 )
             }

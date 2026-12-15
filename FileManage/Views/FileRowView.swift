@@ -33,6 +33,10 @@ struct FileRowView: View {
                     .foregroundStyle(Color.rowText(emphasized: isEmphasized))
                     .lineLimit(1)
                     .truncationMode(.middle)
+
+                if !entry.tagNames.isEmpty {
+                    FinderTagDots(tagNames: entry.tagNames)
+                }
             }
 
             Spacer(minLength: 4)
@@ -46,5 +50,31 @@ struct FileRowView: View {
         .padding(.vertical, iconSize.rowVerticalPadding)
         .opacity(isCut ? 0.45 : (entry.isHidden ? 0.6 : 1))
         .contentShape(Rectangle())
+    }
+}
+
+/// 精致的 Finder 彩色标签重叠圆点（最多展示 3 个），与访达列表视觉一致。
+struct FinderTagDots: View {
+    let tagNames: [String]
+
+    private var colors: [Color] {
+        tagNames.compactMap { FinderTagOption.color(forTagName: $0) }
+    }
+
+    var body: some View {
+        let visible = Array(colors.prefix(3))
+        if !visible.isEmpty {
+            HStack(spacing: -2.5) {
+                ForEach(Array(visible.enumerated()), id: \.offset) { _, color in
+                    Circle()
+                        .fill(color)
+                        .frame(width: 7.5, height: 7.5)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color(nsColor: .controlBackgroundColor), lineWidth: 0.75)
+                        )
+                }
+            }
+        }
     }
 }

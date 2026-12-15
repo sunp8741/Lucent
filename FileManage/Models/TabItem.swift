@@ -4,7 +4,7 @@ import Observation
 @MainActor
 @Observable
 final class TabItem: Identifiable {
-    enum Pane: String, CaseIterable, Sendable {
+    enum Pane: String, CaseIterable, Codable, Sendable {
         case left
         case right
     }

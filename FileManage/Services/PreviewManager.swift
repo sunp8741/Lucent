@@ -1,5 +1,13 @@
 import AppKit
+import Observation
 import SwiftUI
+
+/// 可观察的预览会话状态：由单一 NSHostingView 持久持有，切换文件时只更新 entry，彻底消除闪烁。
+@MainActor
+@Observable
+final class PreviewPanelSession {
+    var entry: FileEntry?
+}
 
 /// 应用内预览面板。替代系统 Quick Look 面板，统一控制各类文件的呈现方式。
 @MainActor
@@ -8,7 +16,7 @@ final class PreviewManager: NSObject, NSWindowDelegate {
     static let shared = PreviewManager()
 
     private var panel: PreviewPanel?
-    private var currentEntry: FileEntry?
+    private let session = PreviewPanelSession()
 
     /// 关闭预览后通知外层恢复文件列表焦点。
     var onClose: (() -> Void)?
@@ -18,7 +26,7 @@ final class PreviewManager: NSObject, NSWindowDelegate {
 
     func toggle(entry: FileEntry) {
         if isVisible,
-           let currentEntry,
+           let currentEntry = session.entry,
            currentEntry.url.hasSameFileLocation(as: entry.url) {
             close()
         } else {
@@ -31,15 +39,10 @@ final class PreviewManager: NSObject, NSWindowDelegate {
     }
 
     private func present(entry: FileEntry, activate: Bool) {
-        currentEntry = entry
-
         let panel = ensurePanel()
         panel.title = entry.name
         panel.subtitle = Self.subtitle(for: entry)
-        panel.contentView = NSHostingView(
-            rootView: PreviewPanelView(entry: entry)
-                .foregroundStyle(Color.appText)
-        )
+        session.entry = entry
 
         if activate {
             panel.makeKeyAndOrderFront(nil)
@@ -53,14 +56,14 @@ final class PreviewManager: NSObject, NSWindowDelegate {
             close()
             return
         }
-        if currentEntry?.url.hasSameFileLocation(as: entry.url) != true {
-            // 只替换内容，不抢走主窗口焦点。
+        if session.entry?.url.hasSameFileLocation(as: entry.url) != true {
+            // 只切换模型数据，不重建视图也不抢走主窗口焦点。
             present(entry: entry, activate: false)
         }
     }
 
     func close() {
-        currentEntry = nil
+        session.entry = nil
         panel?.orderOut(nil)
         onClose?()
     }
@@ -71,13 +74,13 @@ final class PreviewManager: NSObject, NSWindowDelegate {
         if let panel { return panel }
 
         let panel = PreviewPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 860, height: 680),
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
             styleMask: [.titled, .closable, .resizable],
             backing: .buffered,
             defer: false
         )
         panel.isReleasedWhenClosed = false
-        panel.minSize = NSSize(width: 460, height: 340)
+        panel.minSize = NSSize(width: 480, height: 360)
         panel.level = .floating
         panel.hidesOnDeactivate = true
         panel.collectionBehavior = [.fullScreenAuxiliary]
@@ -85,6 +88,11 @@ final class PreviewManager: NSObject, NSWindowDelegate {
         panel.onCloseRequest = { [weak self] in
             self?.close()
         }
+
+        // 只创建一次 NSHostingView，后续切换文件只更新 session.entry，零闪烁。
+        panel.contentView = NSHostingView(
+            rootView: PreviewHostView(session: session)
+        )
 
         if !panel.setFrameUsingName("FileManagePreviewPanel") {
             panel.center()
@@ -118,8 +126,21 @@ final class PreviewManager: NSObject, NSWindowDelegate {
     // MARK: - NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
-        currentEntry = nil
+        session.entry = nil
         onClose?()
+    }
+}
+
+private struct PreviewHostView: View {
+    let session: PreviewPanelSession
+
+    var body: some View {
+        if let entry = session.entry {
+            PreviewPanelView(entry: entry)
+        } else {
+            Color(nsColor: .textBackgroundColor)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 
@@ -130,10 +151,21 @@ final class PreviewPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     /// 在事件分发前拦截空格 / Esc，保证焦点在文本视图时也能关闭预览。
+    /// 若焦点在搜索框内则放行空格以允许输入关键词。
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, event.keyCode == 49 || event.keyCode == 53 {
-            onCloseRequest?()
-            return
+        if event.type == .keyDown {
+            if event.keyCode == 53 { // Esc
+                onCloseRequest?()
+                return
+            }
+            if event.keyCode == 49 { // Space
+                if let textView = firstResponder as? NSTextView, textView.isEditable {
+                    super.sendEvent(event)
+                    return
+                }
+                onCloseRequest?()
+                return
+            }
         }
         super.sendEvent(event)
     }

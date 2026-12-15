@@ -1,16 +1,30 @@
 import AppKit
 import Foundation
+import ImageIO
 import PDFKit
 import UniformTypeIdentifiers
 
-/// 按文件类型选择渲染方式：图片、PDF、文本、Word、Excel 直接读取内容；
-/// 其余类型回退到系统 Quick Look 生成器（QLPreviewView）。
+/// 按文件类型选择最优原生渲染方式：
+/// 图片（含像素信息）、PDF、Markdown 富文本/源码、代码语法高亮、音视频原生播放、
+/// 压缩包交互式直览、Word、Excel、纯文本；其余回退到系统 Quick Look（QLPreviewView）。
 enum PreviewLoader {
 
     private static let maxTextBytes = 2 * 1024 * 1024
 
     private static let richTextExtensions: Set<String> = [
         "doc", "docx", "rtf", "rtfd", "wordml"
+    ]
+
+    private static let markdownExtensions: Set<String> = [
+        "md", "markdown", "mdown", "mkd"
+    ]
+
+    private static let videoExtensions: Set<String> = [
+        "mp4", "mov", "m4v", "webm"
+    ]
+
+    private static let audioExtensions: Set<String> = [
+        "mp3", "m4a", "wav", "aac", "flac", "aiff", "caf"
     ]
 
     static func load(entry: FileEntry) async -> PreviewState {
@@ -35,6 +49,13 @@ enum PreviewLoader {
         let type = values?.contentType ?? UTType(filenameExtension: ext)
         let fileSize = values?.fileSize ?? 0
 
+        // 压缩包直接进入交互式目录浏览
+        if ArchiveExtractor.canExtract(url) {
+            if let contents = try? ArchiveBrowserService.listContentsSync(of: url) {
+                return .archive(contents)
+            }
+        }
+
         // PDF
         if ext == "pdf" || type?.conforms(to: .pdf) == true {
             if let document = PDFDocument(url: url) {
@@ -42,11 +63,24 @@ enum PreviewLoader {
             }
         }
 
-        // 图片
+        // 图片（附带原始像素尺寸）
         if type?.conforms(to: .image) == true {
             if let image = NSImage(contentsOf: url) {
-                return .image(image)
+                let dims = readPixelDimensions(url: url)
+                return .image(ImagePreviewContent(
+                    image: image,
+                    pixelWidth: dims?.width,
+                    pixelHeight: dims?.height
+                ))
             }
+        }
+
+        // 音视频原生播放
+        if videoExtensions.contains(ext) || type?.conforms(to: .mpeg4Movie) == true || type?.conforms(to: .quickTimeMovie) == true {
+            return .media(MediaPreviewContent(url: url, isVideo: true))
+        }
+        if audioExtensions.contains(ext) || type?.conforms(to: .audio) == true {
+            return .media(MediaPreviewContent(url: url, isVideo: false))
         }
 
         // Word / RTF
@@ -64,7 +98,33 @@ enum PreviewLoader {
             return .quickLook(url)
         }
 
-        // 文本类
+        // Markdown 渲染 + 源码双视图
+        if markdownExtensions.contains(ext) {
+            if let text = loadText(url: url, ext: ext, fileSize: fileSize) {
+                let rendered = CodeSyntaxHighlighter.renderMarkdown(text.text)
+                return .markdown(MarkdownPreviewContent(
+                    rawText: text.text,
+                    rendered: rendered,
+                    isTruncated: text.isTruncated
+                ))
+            }
+        }
+
+        // 代码与结构化文本（语法高亮）
+        let detectedLang = CodeSyntaxHighlighter.Language.detect(fileExtension: ext)
+        if detectedLang != .plain {
+            if let text = loadText(url: url, ext: ext, fileSize: fileSize) {
+                let highlighted = CodeSyntaxHighlighter.highlight(text.text, language: detectedLang)
+                return .code(CodePreviewContent(
+                    rawText: text.text,
+                    highlighted: highlighted,
+                    languageName: detectedLang.displayName,
+                    isTruncated: text.isTruncated
+                ))
+            }
+        }
+
+        // 纯文本类
         if isTextType(type: type, ext: ext) {
             if let text = loadText(url: url, ext: ext, fileSize: fileSize) {
                 return .text(text)
@@ -74,15 +134,25 @@ enum PreviewLoader {
         return .quickLook(url)
     }
 
+    private static func readPixelDimensions(url: URL) -> (width: Int, height: Int)? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              w > 0, h > 0
+        else { return nil }
+        return (w, h)
+    }
+
     private static func isTextType(type: UTType?, ext: String) -> Bool {
         if type?.conforms(to: .text) == true {
             return true
         }
         let known: Set<String> = [
             "txt", "json", "md", "markdown", "csv", "tsv", "xml", "plist", "log",
-            "yaml", "yml", "toml", "ini", "conf", "sh", "zsh", "bash",
+            "yaml", "yml", "toml", "ini", "conf", "sh", "zsh", "bash", "env",
             "swift", "py", "js", "ts", "jsx", "tsx", "css", "scss", "sql",
-            "html", "htm", "rtf"
+            "html", "htm", "rtf", "gitignore", "dockerfile"
         ]
         return known.contains(ext)
     }
@@ -101,7 +171,6 @@ enum PreviewLoader {
         let mutable = NSMutableAttributedString(attributedString: attributed)
         let range = NSRange(location: 0, length: mutable.length)
 
-        // 文档自带的黑色字/白色底在深色模式下会不可读，统一改为系统语义色。
         mutable.enumerateAttribute(.foregroundColor, in: range) { _, range, _ in
             mutable.addAttribute(.foregroundColor, value: NSColor.labelColor, range: range)
         }
@@ -161,7 +230,6 @@ enum PreviewLoader {
         if let string = String(data: data, encoding: .utf8) {
             return string
         }
-        // 截断可能切断多字节字符，去掉末尾 1~3 字节再试。
         if data.count > 3 {
             for cut in 1...3 {
                 if let string = String(data: data.dropLast(cut), encoding: .utf8) {

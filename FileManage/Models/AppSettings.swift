@@ -177,6 +177,8 @@ final class AppSettings {
         static let showPathBar = "settings.showPathBar"
         static let showStatusBar = "settings.showStatusBar"
         static let showInspector = "settings.showInspector"
+        static let showSidebarTags = "settings.showSidebarTags"
+        static let workspaces = "settings.workspaces"
     }
 
     static let maxDirectoryStates = 500
@@ -286,6 +288,14 @@ final class AppSettings {
         didSet { defaults.set(showInspector, forKey: Keys.showInspector) }
     }
 
+    var showSidebarTags: Bool {
+        didSet { defaults.set(showSidebarTags, forKey: Keys.showSidebarTags) }
+    }
+
+    var workspaces: [WorkspacePreset] {
+        didSet { saveJSON(workspaces, forKey: Keys.workspaces) }
+    }
+
     /// 每个目录记住的视图与排序。刻意不加观察：读写由 BrowserModel 主动触发，
     /// 否则另一栏或另一窗口的写入会连带重绘本栏。
     @ObservationIgnored private var directoryStates: [String: DirectoryViewState]
@@ -312,6 +322,8 @@ final class AppSettings {
         self.showPathBar = defaults.object(forKey: Keys.showPathBar) as? Bool ?? true
         self.showStatusBar = defaults.object(forKey: Keys.showStatusBar) as? Bool ?? true
         self.showInspector = defaults.object(forKey: Keys.showInspector) as? Bool ?? false
+        self.showSidebarTags = defaults.object(forKey: Keys.showSidebarTags) as? Bool ?? true
+        self.workspaces = Self.loadJSON([WorkspacePreset].self, from: defaults, forKey: Keys.workspaces) ?? []
         self.directoryStates = Self.loadJSON(
             [String: DirectoryViewState].self,
             from: defaults,
@@ -407,6 +419,20 @@ final class AppSettings {
         if recentPaths.count > Self.maxRecentPaths {
             recentPaths.removeLast(recentPaths.count - Self.maxRecentPaths)
         }
+    }
+
+    // MARK: - Workspaces
+
+    func saveWorkspace(_ preset: WorkspacePreset) {
+        if let idx = workspaces.firstIndex(where: { $0.id == preset.id }) {
+            workspaces[idx] = preset
+        } else {
+            workspaces.append(preset)
+        }
+    }
+
+    func removeWorkspace(id: UUID) {
+        workspaces.removeAll { $0.id == id }
     }
 
     // MARK: - Context menu

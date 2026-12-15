@@ -48,6 +48,29 @@ struct SearchWindowView: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(.secondary)
 
+            if let tag = session.tagFilter, !tag.isEmpty {
+                HStack(spacing: 4) {
+                    if let option = FinderTagOption.standardTags.first(where: { $0.name == tag }) {
+                        Circle()
+                            .fill(option.swiftUIColor)
+                            .frame(width: 8, height: 8)
+                    }
+                    Text(tag)
+                        .font(.caption.weight(.medium))
+                    Button {
+                        session.tagFilter = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Color.accentColor.opacity(0.14), in: Capsule())
+            }
+
             TextField("聚焦搜索", text: $session.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 17))
@@ -58,7 +81,7 @@ struct SearchWindowView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
-        .padding(.bottom, 10)
+        .padding(.bottom, 8)
     }
 
     private var scopeMenu: some View {
@@ -130,16 +153,34 @@ struct SearchWindowView: View {
     // MARK: - Options
 
     private var optionsBar: some View {
-        HStack(spacing: 14) {
-            Toggle("名称", isOn: $session.matchesName)
-                .toggleStyle(.checkbox)
-            Toggle("内容", isOn: $session.matchesContent)
-                .toggleStyle(.checkbox)
-                .help("在文本文件内容中搜索，最多读取 \(SearchEngine.maxContentBytes / 1024 / 1024) MB")
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                Toggle("名称", isOn: $session.matchesName)
+                    .toggleStyle(.checkbox)
+                Toggle("内容", isOn: $session.matchesContent)
+                    .toggleStyle(.checkbox)
+                    .help("在文本文件内容中搜索，实时扫描最多读取 \(SearchEngine.maxContentBytes / 1024 / 1024) MB")
+                Toggle("正则", isOn: $session.useRegex)
+                    .toggleStyle(.checkbox)
+                    .help("启用正则表达式匹配（自动切换为实时扫描引擎）")
+                Toggle("忽略依赖目录", isOn: $session.ignoreDevFolders)
+                    .toggleStyle(.checkbox)
+                    .help("跳过 .git、node_modules、Pods、.build、target 等开发目录")
 
-            HStack(spacing: 4) {
-                Text("种类：")
-                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+
+                Picker("引擎", selection: $session.engineMode) {
+                    ForEach(SearchEngineMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 112)
+                .help("选择检索引擎")
+            }
+
+            HStack(spacing: 10) {
                 Picker("种类", selection: $session.kind) {
                     ForEach(SearchKindFilter.allCases) { kind in
                         Text(kind.title).tag(kind)
@@ -147,16 +188,40 @@ struct SearchWindowView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .frame(width: 104)
+                .frame(width: 96)
+
+                Picker("大小", selection: $session.sizeFilter) {
+                    ForEach(SearchSizeFilter.allCases) { size in
+                        Text(size.title).tag(size)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 108)
+
+                Picker("时间", selection: $session.dateFilter) {
+                    ForEach(SearchDateFilter.allCases) { date in
+                        Text(date.title).tag(date)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 100)
+
+                Spacer(minLength: 0)
+
+                if let regexError = session.regexError {
+                    Text(regexError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                } else {
+                    Text(session.scopeDetail)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
-
-            Spacer(minLength: 0)
-
-            Text(session.scopeDetail)
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-                .truncationMode(.middle)
         }
         .font(.system(size: 12))
         .padding(.horizontal, 16)
@@ -205,8 +270,8 @@ struct SearchWindowView: View {
 
     @ViewBuilder
     private var content: some View {
-        if session.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            emptyState(icon: "magnifyingglass", title: "输入关键词开始搜索")
+        if !session.hasActiveCriteria {
+            emptyState(icon: "magnifyingglass", title: "输入关键词或选择标签开始搜索")
         } else if session.isSearching && session.displayed.isEmpty {
             VStack(spacing: 8) {
                 ProgressView()
@@ -375,6 +440,15 @@ struct SearchWindowView: View {
                 .foregroundStyle(.secondary)
 
             Spacer(minLength: 0)
+
+            if session.hasSearched {
+                Text(session.lastUsedSpotlight ? "Spotlight 索引" : "实时扫描")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
+            }
 
             if session.truncated {
                 Text("结果过多，仅显示前 20,000 项")

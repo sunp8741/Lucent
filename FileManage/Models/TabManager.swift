@@ -79,4 +79,80 @@ final class TabManager {
         let prevIndex = (currentIndex - 1 + tabs.count) % tabs.count
         activeTabID = tabs[prevIndex].id
     }
+
+    // MARK: - Workspaces
+
+    /// 为当前所有标签页与双栏状态生成可持久化快照。
+    func makeWorkspaceSnapshot(name: String, id: UUID = UUID()) -> WorkspacePreset {
+        let homePath = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let snapshots: [WorkspaceTabSnapshot] = tabs.map { tab in
+            let leftURL = tab.leftBrowser.activeDirectory ?? tab.leftBrowser.rootURL
+            let rightURL = tab.rightBrowser.activeDirectory ?? tab.rightBrowser.rootURL
+            return WorkspaceTabSnapshot(
+                leftPath: leftURL?.standardizedFileURL.path ?? homePath,
+                leftViewMode: tab.leftBrowser.viewMode,
+                leftSort: tab.leftBrowser.sortDescriptor,
+                isDualPane: tab.isDualPane,
+                splitRatio: Double(tab.splitRatio),
+                activePane: tab.activePane,
+                rightPath: tab.isDualPane ? rightURL?.standardizedFileURL.path : nil,
+                rightViewMode: tab.isDualPane ? tab.rightBrowser.viewMode : nil,
+                rightSort: tab.isDualPane ? tab.rightBrowser.sortDescriptor : nil
+            )
+        }
+        let activeIndex = tabs.firstIndex(where: { $0.id == activeTabID }) ?? 0
+        return WorkspacePreset(
+            id: id,
+            name: name,
+            tabs: snapshots,
+            activeTabIndex: activeIndex
+        )
+    }
+
+    /// 恢复工作区预设：自动重建全部标签页与双栏布局，不存在的目录安全回退至主目录。
+    func applyWorkspace(_ preset: WorkspacePreset) {
+        guard !preset.tabs.isEmpty else { return }
+        let fm = FileManager.default
+        let fallback = fm.homeDirectoryForCurrentUser
+
+        func resolveDir(_ path: String?) -> URL {
+            guard let path, !path.isEmpty else { return fallback }
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue {
+                return URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
+            }
+            return fallback
+        }
+
+        var restored: [TabItem] = []
+        for snap in preset.tabs {
+            let leftURL = resolveDir(snap.leftPath)
+            let tab = TabItem(url: leftURL)
+            tab.leftBrowser.setSortKey(snap.leftSort.key)
+            tab.leftBrowser.setSortAscending(snap.leftSort.ascending)
+            if snap.isDualPane {
+                tab.splitRatio = CGFloat(min(max(0.2, snap.splitRatio), 0.8))
+                tab.isDualPane = true
+                let leftMode: ViewMode = snap.leftViewMode == .columns ? .list : snap.leftViewMode
+                tab.leftBrowser.setViewMode(leftMode)
+                let rightURL = resolveDir(snap.rightPath)
+                tab.rightBrowser.navigate(to: rightURL)
+                if let rSort = snap.rightSort {
+                    tab.rightBrowser.setSortKey(rSort.key)
+                    tab.rightBrowser.setSortAscending(rSort.ascending)
+                }
+                if let rMode = snap.rightViewMode {
+                    tab.rightBrowser.setViewMode(rMode == .columns ? .list : rMode)
+                }
+                tab.activePane = snap.activePane
+            } else {
+                tab.leftBrowser.setViewMode(snap.leftViewMode)
+            }
+            restored.append(tab)
+        }
+
+        tabs = restored
+        let safeIndex = min(max(0, preset.activeTabIndex), restored.count - 1)
+        activeTabID = restored[safeIndex].id
+    }
 }

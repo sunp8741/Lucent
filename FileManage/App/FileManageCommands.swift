@@ -45,6 +45,7 @@ struct BrowserCommandActions {
 
     var newTab: () -> Void = {}
     var closeTab: () -> Void = {}
+    var saveWorkspace: () -> Void = {}
     var selectTabByIndex: (Int) -> Void = { _ in }
     var selectNextTab: () -> Void = {}
     var selectPreviousTab: () -> Void = {}
@@ -293,6 +294,10 @@ struct FileManageCommands: Commands {
             Button("关闭当前标签页") { actions?.closeTab() }
                 .keyboardShortcut("w")
                 .disabled(!(actions?.canCloseTab ?? false))
+
+            Button("保存当前工作区…") { actions?.saveWorkspace() }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(actions == nil)
 
             Divider()
 

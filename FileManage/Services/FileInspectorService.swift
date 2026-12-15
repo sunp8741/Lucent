@@ -32,6 +32,20 @@ struct FinderTagOption: Identifiable, Hashable, Sendable {
         FinderTagOption(name: "紫色", colorName: "purple"),
         FinderTagOption(name: "灰色", colorName: "gray")
     ]
+
+    /// 同时兼容中文与英文系统 Finder 标签名（如 "红色"/"Red"）。
+    static func color(forTagName tagName: String) -> Color? {
+        switch tagName.lowercased() {
+        case "红色", "red": .red
+        case "橙色", "orange": .orange
+        case "黄色", "yellow": .yellow
+        case "绿色", "green": .green
+        case "蓝色", "blue": .blue
+        case "紫色", "purple": .purple
+        case "灰色", "gray", "grey": .gray
+        default: nil
+        }
+    }
 }
 
 /// 原生检查器展示的单个文件/文件夹元数据快照。

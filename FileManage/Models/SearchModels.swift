@@ -1,7 +1,7 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// 搜索范围，对应 QSpace 的「全局 / 当前路径 / 当前工作区 / 选择文件夹」。
+/// 搜索范围，对应「全局 / 当前路径 / 当前工作区 / 选择文件夹」。
 enum SearchScope: Equatable, Sendable {
     case currentFolder
     case workspace
@@ -11,6 +11,94 @@ enum SearchScope: Equatable, Sendable {
     var customURL: URL? {
         if case .custom(let url) = self { return url }
         return nil
+    }
+}
+
+/// 检索引擎模式：智能（优先 Spotlight 毫秒检索，正则或内容扫描切目录遍历）、仅 Spotlight、仅实时扫描。
+enum SearchEngineMode: String, CaseIterable, Identifiable, Sendable {
+    case auto
+    case spotlight
+    case filesystem
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .auto: "智能"
+        case .spotlight: "Spotlight 索引"
+        case .filesystem: "实时扫描"
+        }
+    }
+}
+
+enum SearchSizeFilter: String, CaseIterable, Identifiable, Sendable {
+    case any
+    case under1MB
+    case between1And100MB
+    case over100MB
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .any: "不限大小"
+        case .under1MB: "< 1 MB"
+        case .between1And100MB: "1 ~ 100 MB"
+        case .over100MB: "> 100 MB"
+        }
+    }
+
+    func matches(fileSize: Int64?, isDirectory: Bool) -> Bool {
+        switch self {
+        case .any: return true
+        case .under1MB:
+            guard !isDirectory, let size = fileSize else { return false }
+            return size < 1_048_576
+        case .between1And100MB:
+            guard !isDirectory, let size = fileSize else { return false }
+            return size >= 1_048_576 && size <= 104_857_600
+        case .over100MB:
+            guard !isDirectory, let size = fileSize else { return false }
+            return size > 104_857_600
+        }
+    }
+}
+
+enum SearchDateFilter: String, CaseIterable, Identifiable, Sendable {
+    case any
+    case today
+    case last7Days
+    case last30Days
+    case lastYear
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .any: "不限时间"
+        case .today: "今天"
+        case .last7Days: "近 7 天"
+        case .last30Days: "近 30 天"
+        case .lastYear: "近 1 年"
+        }
+    }
+
+    func matches(date: Date?, now: Date = .now) -> Bool {
+        switch self {
+        case .any: return true
+        case .today:
+            guard let date else { return false }
+            return Calendar.current.isDate(date, inSameDayAs: now)
+        case .last7Days:
+            guard let date, let cutoff = Calendar.current.date(byAdding: .day, value: -7, to: now) else { return false }
+            return date >= cutoff
+        case .last30Days:
+            guard let date, let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: now) else { return false }
+            return date >= cutoff
+        case .lastYear:
+            guard let date, let cutoff = Calendar.current.date(byAdding: .year, value: -1, to: now) else { return false }
+            return date >= cutoff
+        }
     }
 }
 
@@ -110,6 +198,13 @@ struct SearchRequest: Sendable {
     var kind: SearchKindFilter
     var includeHidden: Bool
     var limit: Int = 20_000
+    var engineMode: SearchEngineMode = .filesystem
+    var useRegex: Bool = false
+    var ignoreDevFolders: Bool = true
+    var sizeFilter: SearchSizeFilter = .any
+    var dateFilter: SearchDateFilter = .any
+    var tagFilter: String? = nil
+    var isGlobalScope: Bool = false
 }
 
 /// 搜索过程中向界面增量回报的事件。

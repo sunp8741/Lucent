@@ -19,6 +19,18 @@ struct ContentView: View {
                 },
                 onEmptyTrash: {
                     app.requestEmptyTrash()
+                },
+                onApplyWorkspace: { preset in
+                    app.applyWorkspace(preset)
+                },
+                onSaveWorkspace: {
+                    app.presentSaveWorkspace()
+                },
+                onUpdateWorkspace: { preset in
+                    app.updateWorkspace(preset)
+                },
+                onSelectTag: { tagName in
+                    SearchWindowManager.shared.show(for: app, tagFilter: tagName)
                 }
             )
             .navigationSplitViewColumnWidth(min: 185, ideal: 214, max: 290)
@@ -46,6 +58,32 @@ struct ContentView: View {
             ) { url in
                 app.navigateToFolder(url)
             }
+        }
+        .sheet(isPresented: $app.isSaveWorkspacePresented) {
+            SaveWorkspaceSheet(
+                tabCount: app.tabManager.tabs.count,
+                dualPaneCount: app.tabManager.tabs.filter(\.isDualPane).count
+            ) { name in
+                app.saveCurrentWorkspace(named: name)
+            }
+        }
+        .sheet(item: $app.browsingArchiveEntry) { archiveEntry in
+            ArchiveBrowserSheet(
+                archiveURL: archiveEntry.url,
+                onExtractAll: {
+                    app.actions.extractArchive(archiveEntry, in: app.browser)
+                },
+                onPreviewFile: { extractedURL in
+                    let previewEntry = FileEntry(
+                        url: extractedURL,
+                        name: extractedURL.lastPathComponent,
+                        isDirectory: false,
+                        isPackage: false,
+                        isHidden: false
+                    )
+                    app.actions.preview(previewEntry)
+                }
+            )
         }
         .onKeyPress(KeyEquivalent("w"), phases: .down) { press in
             guard press.modifiers == .command else { return .ignored }
@@ -135,6 +173,8 @@ struct ContentView: View {
         app.renamingContext != nil
             || app.batchRenamingContext != nil
             || app.isGoToFolderPresented
+            || app.isSaveWorkspacePresented
+            || app.browsingArchiveEntry != nil
             || app.pendingPermanentDelete != nil
             || app.pendingEmptyTrash
             || app.transferManager.conflictResolver.currentConflict != nil
@@ -244,6 +284,7 @@ struct ContentView: View {
 
         result.newTab = { app.createNewTab() }
         result.closeTab = { app.closeCurrentTab() }
+        result.saveWorkspace = { app.presentSaveWorkspace() }
         result.selectTabByIndex = { index in app.tabManager.selectTab(at: index) }
         result.selectNextTab = { app.tabManager.selectNextTab() }
         result.selectPreviousTab = { app.tabManager.selectPreviousTab() }

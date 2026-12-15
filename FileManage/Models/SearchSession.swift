@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// 搜索窗口的界面状态：持有查询条件、结果与进行中的任务。
+/// 搜索窗口的界面状态：持有查询条件、双引擎配置、高级过滤与进行中的任务。
 @MainActor
 @Observable
 final class SearchSession {
@@ -28,14 +28,32 @@ final class SearchSession {
     var scope: SearchScope = .currentFolder {
         didSet { if scope != oldValue { schedule(immediate: true) } }
     }
+    var engineMode: SearchEngineMode = .auto {
+        didSet { if engineMode != oldValue { schedule(immediate: true) } }
+    }
     var matchesName = true {
         didSet { if matchesName != oldValue { schedule() } }
     }
     var matchesContent = false {
         didSet { if matchesContent != oldValue { schedule() } }
     }
+    var useRegex = false {
+        didSet { if useRegex != oldValue { schedule() } }
+    }
+    var ignoreDevFolders = true {
+        didSet { if ignoreDevFolders != oldValue { schedule(immediate: true) } }
+    }
     var kind: SearchKindFilter = .all {
-        didSet { if kind != oldValue { schedule() } }
+        didSet { if kind != oldValue { schedule(immediate: true) } }
+    }
+    var sizeFilter: SearchSizeFilter = .any {
+        didSet { if sizeFilter != oldValue { schedule(immediate: true) } }
+    }
+    var dateFilter: SearchDateFilter = .any {
+        didSet { if dateFilter != oldValue { schedule(immediate: true) } }
+    }
+    var tagFilter: String? = nil {
+        didSet { if tagFilter != oldValue { schedule(immediate: true) } }
     }
     var sortKey: SortKey = .name {
         didSet { if sortKey != oldValue { resort() } }
@@ -53,6 +71,8 @@ final class SearchSession {
     private(set) var scannedCount = 0
     private(set) var truncated = false
     private(set) var hasSearched = false
+    private(set) var lastUsedSpotlight = false
+    private(set) var regexError: String?
 
     private let appState: AppState
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
@@ -80,14 +100,25 @@ final class SearchSession {
         case .workspace:
             "\(appState.tabManager.tabs.count) 个标签页"
         case .global:
-            "所有可访问位置"
+            "主目录、应用程序与外接卷"
         case .custom(let url):
             (url.path as NSString).abbreviatingWithTildeInPath
         }
     }
 
+    var hasActiveCriteria: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(tagFilter ?? "").isEmpty
+    }
+
     func setCustomScope(_ url: URL) {
         scope = .custom(url.standardizedFileURL)
+    }
+
+    func applyTagFilter(_ tagName: String) {
+        scope = .global
+        query = ""
+        tagFilter = tagName
+        searchNow()
     }
 
     private var currentFolderURL: URL? {
@@ -116,7 +147,6 @@ final class SearchSession {
 
     // MARK: - Searching
 
-    /// 回车或切换范围时立即搜索，跳过输入防抖。
     func searchNow() {
         startSearch()
     }
@@ -143,13 +173,14 @@ final class SearchSession {
 
     private func schedule(immediate: Bool = false) {
         debounceTask?.cancel()
+        regexError = nil
 
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        guard hasActiveCriteria else {
             reset()
             return
         }
-        guard matchesName || matchesContent else {
+        let hasQuery = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if hasQuery && !matchesName && !matchesContent {
             searchTask?.cancel()
             searchTask = nil
             isSearching = false
@@ -176,16 +207,31 @@ final class SearchSession {
         scannedCount = 0
         truncated = false
         hasSearched = false
+        regexError = nil
     }
 
     private func startSearch() {
         debounceTask?.cancel()
         searchTask?.cancel()
+        regexError = nil
 
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, matchesName || matchesContent else { return }
+        guard hasActiveCriteria else { return }
+
+        if useRegex && !trimmed.isEmpty {
+            do {
+                _ = try NSRegularExpression(pattern: trimmed, options: [.caseInsensitive])
+            } catch {
+                regexError = "正则表达式语法无效"
+                results = []
+                displayed = []
+                isSearching = false
+                return
+            }
+        }
+
         let searchRoots = roots
-        guard !searchRoots.isEmpty else {
+        guard !searchRoots.isEmpty || scope == .global else {
             results = []
             displayed = []
             isSearching = false
@@ -199,9 +245,17 @@ final class SearchSession {
             matchesName: matchesName,
             matchesContent: matchesContent,
             kind: kind,
-            includeHidden: appState.settings.showHiddenFiles
+            includeHidden: appState.settings.showHiddenFiles,
+            engineMode: engineMode,
+            useRegex: useRegex,
+            ignoreDevFolders: ignoreDevFolders,
+            sizeFilter: sizeFilter,
+            dateFilter: dateFilter,
+            tagFilter: tagFilter,
+            isGlobalScope: scope == .global
         )
 
+        lastUsedSpotlight = SearchEngine.shouldUseSpotlight(for: request)
         results = []
         displayed = []
         scannedCount = 0

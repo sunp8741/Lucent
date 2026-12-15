@@ -113,6 +113,7 @@ struct FileContextMenu: View {
                 app.actions.compress(resolvedTargets.map(\.url), in: browser)
             }
         case .unzip:
+            Button("浏览压缩包内容…") { app.browsingArchiveEntry = entry }
             Button("解压缩") { app.actions.extractArchive(entry, in: browser) }
         case .moveToTrash:
             Button(resolvedTargets.count > 1 ? "移到废纸篓（\(resolvedTargets.count) 项）" : "移到废纸篓", role: .destructive) {

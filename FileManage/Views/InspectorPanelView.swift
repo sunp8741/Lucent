@@ -435,6 +435,7 @@ struct InspectorPanelView: View {
         do {
             try FileInspectorService.writeTags(updated, for: targetURL)
             activeTags = updated
+            app.browser.refreshDirectory(targetURL.deletingLastPathComponent())
         } catch {
             app.errorMessage = "无法更新标签：\(error.localizedDescription)"
         }

@@ -10,9 +10,12 @@ final class SearchWindowManager {
 
     private var controllers: [ObjectIdentifier: SearchWindowController] = [:]
 
-    func show(for appState: AppState) {
+    func show(for appState: AppState, tagFilter: String? = nil) {
         let key = ObjectIdentifier(appState)
         if let existing = controllers[key] {
+            if let tagFilter {
+                existing.session.applyTagFilter(tagFilter)
+            }
             existing.present()
             return
         }
@@ -21,6 +24,9 @@ final class SearchWindowManager {
             self?.controllers[key] = nil
         }
         controllers[key] = controller
+        if let tagFilter {
+            controller.session.applyTagFilter(tagFilter)
+        }
         controller.present()
     }
 }

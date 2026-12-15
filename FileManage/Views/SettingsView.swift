@@ -278,6 +278,14 @@ private struct SidebarSettingsPane: View {
                         Label(item.title, systemImage: item.symbolName)
                     }
                 }
+                Toggle(
+                    isOn: Binding(
+                        get: { settings.showSidebarTags },
+                        set: { settings.showSidebarTags = $0 }
+                    )
+                ) {
+                    Label("彩色标签快捷筛选", systemImage: "tag")
+                }
             }
 
             Section {

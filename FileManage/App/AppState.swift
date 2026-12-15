@@ -49,6 +49,10 @@ final class AppState {
     var pendingEmptyTrash = false
     /// 是否弹出「前往文件夹」对话框。
     var isGoToFolderPresented = false
+    /// 正在浏览的压缩包（右键「浏览压缩包内容…」弹出独立浏览窗）。
+    var browsingArchiveEntry: FileEntry?
+    /// 是否弹出「保存当前工作区」对话框。
+    var isSaveWorkspacePresented = false
     /// 递增以请求底部地址栏进入编辑模式并全选。
     var pathBarEditRequestToken = 0
     /// 行内重命名校验失败提示（用于保持可编辑态或反馈错误）。
@@ -208,6 +212,24 @@ final class AppState {
 
     func presentGoToFolder() {
         isGoToFolderPresented = true
+    }
+
+    func presentSaveWorkspace() {
+        isSaveWorkspacePresented = true
+    }
+
+    func saveCurrentWorkspace(named name: String) {
+        let preset = tabManager.makeWorkspaceSnapshot(name: name)
+        settings.saveWorkspace(preset)
+    }
+
+    func updateWorkspace(_ preset: WorkspacePreset) {
+        let updated = tabManager.makeWorkspaceSnapshot(name: preset.name, id: preset.id)
+        settings.saveWorkspace(updated)
+    }
+
+    func applyWorkspace(_ preset: WorkspacePreset) {
+        tabManager.applyWorkspace(preset)
     }
 
     func toggleInspector() {

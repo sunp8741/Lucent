@@ -373,6 +373,10 @@ struct FileListView: View {
                         .foregroundStyle(Color.rowText(emphasized: emphasized))
                         .lineLimit(1)
                         .truncationMode(.middle)
+
+                    if !entry.tagNames.isEmpty {
+                        FinderTagDots(tagNames: entry.tagNames)
+                    }
                 }
                 Spacer(minLength: 4)
             }

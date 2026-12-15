@@ -12,6 +12,10 @@ struct SidebarView: View {
     let onOpen: (URL) -> Void
     var onEjectVolume: (LocationsProvider.Volume) -> Void = { _ in }
     var onEmptyTrash: () -> Void = {}
+    var onApplyWorkspace: (WorkspacePreset) -> Void = { _ in }
+    var onSaveWorkspace: () -> Void = {}
+    var onUpdateWorkspace: (WorkspacePreset) -> Void = { _ in }
+    var onSelectTag: (String) -> Void = { _ in }
 
     private var commonLocations: [SidebarLocation] {
         SidebarLocation.commonLocations().filter { settings.isSidebarItemVisible($0.id) }
@@ -99,6 +103,88 @@ struct SidebarView: View {
                                 onEmptyTrash()
                             }
                         }
+                    }
+                }
+            }
+
+            Section {
+                if settings.workspaces.isEmpty {
+                    Button {
+                        onSaveWorkspace()
+                    } label: {
+                        Label("保存当前工作区…", systemImage: "plus.rectangle.on.rectangle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    ForEach(settings.workspaces) { workspace in
+                        Button {
+                            onApplyWorkspace(workspace)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "rectangle.stack")
+                                    .foregroundStyle(.secondary)
+                                Text(workspace.name)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer(minLength: 4)
+                                Text("\(workspace.tabs.count)")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(workspace.summaryText)
+                        .contextMenu {
+                            Button("切换到此工作区") {
+                                onApplyWorkspace(workspace)
+                            }
+                            Button("用当前窗口布局更新") {
+                                onUpdateWorkspace(workspace)
+                            }
+                            Divider()
+                            Button("删除工作区", role: .destructive) {
+                                settings.removeWorkspace(id: workspace.id)
+                            }
+                        }
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("工作区")
+                    Spacer()
+                    Button {
+                        onSaveWorkspace()
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("保存当前工作区 (⌘⇧S)")
+                }
+            }
+
+            if settings.showSidebarTags {
+                Section("标签") {
+                    ForEach(FinderTagOption.standardTags) { tag in
+                        Button {
+                            onSelectTag(tag.name)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(tag.swiftUIColor)
+                                    .frame(width: 9, height: 9)
+                                Text(tag.name)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("按“\(tag.name)”标签筛选文件")
                     }
                 }
             }

@@ -36,7 +36,7 @@ enum FileSortKey: String, CaseIterable, Codable, Sendable {
     }
 }
 
-struct FileSortDescriptor: Codable, Equatable, Sendable {
+struct FileSortDescriptor: Codable, Equatable, Hashable, Sendable {
     var key: FileSortKey = .name
     var ascending: Bool = true
 }

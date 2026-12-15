@@ -12,6 +12,7 @@ struct FileEntry: Identifiable, Hashable, Sendable {
     let fileSize: Int64?
     let modificationDate: Date?
     let contentType: UTType?
+    let tagNames: [String]
 
     init(
         url: URL,
@@ -21,7 +22,8 @@ struct FileEntry: Identifiable, Hashable, Sendable {
         isHidden: Bool,
         fileSize: Int64? = nil,
         modificationDate: Date? = nil,
-        contentType: UTType? = nil
+        contentType: UTType? = nil,
+        tagNames: [String] = []
     ) {
         self.url = url
         self.name = name
@@ -31,6 +33,7 @@ struct FileEntry: Identifiable, Hashable, Sendable {
         self.fileSize = fileSize
         self.modificationDate = modificationDate
         self.contentType = contentType
+        self.tagNames = tagNames
     }
 
     var id: URL { url }
