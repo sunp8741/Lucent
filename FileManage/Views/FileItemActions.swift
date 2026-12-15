@@ -12,11 +12,20 @@ struct FileContextMenu: View {
     let browser: BrowserModel
     var tab: TabItem? = nil
     var pane: TabItem.Pane? = nil
+    var column: BrowserModel.Column? = nil
+
+    private var targets: [FileEntry] {
+        browser.targetEntries(for: entry, in: column ?? browser.activeColumn)
+    }
 
     var body: some View {
         if let tab, tab.isDualPane, let pane {
-            Button(pane == .left ? "复制到右栏" : "复制到左栏") {
-                copySelectionToOtherPane(from: pane)
+            let targetLabel = pane == .left ? "右栏" : "左栏"
+            Button("复制到\(targetLabel)") {
+                transferSelectionToOtherPane(from: pane, move: false)
+            }
+            Button("移动到\(targetLabel)") {
+                transferSelectionToOtherPane(from: pane, move: true)
             }
             Divider()
         }
@@ -29,14 +38,19 @@ struct FileContextMenu: View {
             case .addToFavorites:
                 return entry.isBrowsableDirectory
             case .unzip:
-                return ArchiveExtractor.canExtract(entry.url)
+                return targets.count == 1 && ArchiveExtractor.canExtract(entry.url)
+            case .rename:
+                return true
             default:
                 return true
             }
         }
 
+        let firstDestructiveIndex = items.firstIndex {
+            $0.id == .moveToTrash || $0.id == .deleteImmediately
+        }
         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-            if item.id == .moveToTrash && index > 0 && index == items.count - 1 {
+            if index > 0 && index == firstDestructiveIndex {
                 Divider()
             }
             menuItem(item.id)
@@ -46,9 +60,10 @@ struct FileContextMenu: View {
     @ViewBuilder
     private func menuItem(_ item: ContextMenuItemID) -> some View {
         let settings = app.settings
+        let resolvedTargets = targets
         switch item {
         case .open:
-            Button("打开") { app.actions.open(entry) }
+            Button("打开") { app.actions.open(resolvedTargets, in: browser) }
         case .openWith:
             Menu("打开方式") {
                 let applications = app.actions.applications(for: entry)
@@ -86,29 +101,41 @@ struct FileContextMenu: View {
         case .rename:
             Button("重新命名") { app.beginRenaming(entry, in: browser) }
         case .duplicate:
-            Button("复制副本") { app.actions.duplicate(entry, in: browser) }
+            Button("复制副本") { app.actions.duplicate(resolvedTargets, in: browser) }
         case .copyPath:
-            Button("拷贝路径") { app.actions.copyPath(entry) }
+            Button(resolvedTargets.count > 1 ? "拷贝路径（\(resolvedTargets.count) 项）" : "拷贝路径") {
+                app.actions.copyPaths(resolvedTargets)
+            }
         case .showInTerminal:
             Button("在终端中打开") { app.actions.openInTerminal(entry) }
         case .compress:
             Button("压缩") {
-                app.actions.compress(browser.draggedURLs(for: entry, in: browser.activeColumn), in: browser)
+                app.actions.compress(resolvedTargets.map(\.url), in: browser)
             }
         case .unzip:
             Button("解压缩") { app.actions.extractArchive(entry, in: browser) }
         case .moveToTrash:
-            Button("移到废纸篓", role: .destructive) { app.actions.moveToTrash(entry, in: browser) }
+            Button(resolvedTargets.count > 1 ? "移到废纸篓（\(resolvedTargets.count) 项）" : "移到废纸篓", role: .destructive) {
+                app.actions.moveToTrash(resolvedTargets, in: browser)
+            }
+        case .deleteImmediately:
+            Button(resolvedTargets.count > 1 ? "立即删除（\(resolvedTargets.count) 项）…" : "立即删除…", role: .destructive) {
+                app.requestPermanentDelete(resolvedTargets, in: browser)
+            }
         }
     }
 
-    private func copySelectionToOtherPane(from currentPane: TabItem.Pane) {
+    private func transferSelectionToOtherPane(from currentPane: TabItem.Pane, move: Bool) {
         guard let tab else { return }
         let targetBrowser = currentPane == .left ? tab.rightBrowser : tab.leftBrowser
         guard let destinationDirectory = targetBrowser.activeDirectory ?? targetBrowser.rootURL else { return }
 
-        let urls = browser.draggedURLs(for: entry, in: browser.activeColumn)
-        app.actions.copyFiles(urls, into: destinationDirectory, in: targetBrowser, allowSameDirectory: true)
+        let urls = targets.map(\.url)
+        if move {
+            app.actions.moveFiles(urls, into: destinationDirectory, in: targetBrowser)
+        } else {
+            app.actions.copyFiles(urls, into: destinationDirectory, in: targetBrowser, allowSameDirectory: true)
+        }
     }
 
     private func chooseApplication() {
@@ -125,16 +152,54 @@ struct FileContextMenu: View {
     }
 }
 
+/// 空白区域右键菜单：各浏览视图共用，包含新建文件、新建文件夹、粘贴/移动到此处。
+struct DirectoryBackgroundMenu: View {
+    @Environment(AppState.self) private var app
+
+    let directory: URL
+    let browser: BrowserModel
+    let onRefresh: () -> Void
+
+    var body: some View {
+        Button("新建文件夹") {
+            app.actions.createFolder(in: directory, in: browser)
+        }
+
+        Menu("新建文件") {
+            ForEach(FileTemplate.allCases) { template in
+                Button(template.title) {
+                    app.createFile(template: template, in: directory, targetBrowser: browser)
+                }
+            }
+        }
+
+        if app.clipboard.hasCopiedFiles {
+            Divider()
+            Button("粘贴") {
+                app.actions.paste(into: directory, in: browser)
+            }
+            Button("将项目移动到此处") {
+                app.actions.moveClipboardItems(into: directory, in: browser)
+            }
+        }
+
+        Divider()
+
+        Button("刷新", action: onRefresh)
+        Button("在终端中打开") { app.actions.openInTerminal(directory: directory) }
+
+        Divider()
+
+        Button(app.settings.showHiddenFiles ? "隐藏隐藏文件" : "显示隐藏文件") {
+            app.settings.showHiddenFiles.toggle()
+        }
+    }
+}
+
 // MARK: - 拖拽与放置
 
-/// 接收从访达、其他应用以及应用内拖入的文件，复制到目标目录。
-@MainActor
-func acceptDrop(
-    _ providers: [NSItemProvider],
-    into directory: URL,
-    app: AppState,
-    browser: BrowserModel
-) -> Bool {
+/// 从拖入的 NSItemProvider 列表中提取本地文件 URL。
+func extractDroppedFileURLs(from providers: [NSItemProvider], completion: @escaping @MainActor ([URL]) -> Void) -> Bool {
     guard !providers.isEmpty else { return false }
 
     let group = DispatchGroup()
@@ -170,10 +235,45 @@ func acceptDrop(
     }
 
     group.notify(queue: .main) {
-        guard !urls.isEmpty else { return }
-        app.actions.copyFiles(urls, into: directory, in: browser, allowSameDirectory: true)
+        lock.lock()
+        let collected = urls
+        lock.unlock()
+        MainActor.assumeIsolated {
+            completion(collected)
+        }
     }
     return true
+}
+
+/// 接收从访达、其他应用以及应用内拖入的文件：
+/// 同卷默认移动（Option 改为复制）；跨卷默认复制（Command 改为移动）。
+@MainActor
+func acceptDrop(
+    _ providers: [NSItemProvider],
+    into directory: URL,
+    app: AppState,
+    browser: BrowserModel
+) -> Bool {
+    let flags = NSEvent.modifierFlags
+    let optionPressed = flags.contains(.option)
+    let commandPressed = flags.contains(.command)
+
+    return extractDroppedFileURLs(from: providers) { urls in
+        guard !urls.isEmpty else { return }
+        let mode = FileTransferEngine.resolveDropMode(
+            sources: urls,
+            destinationDirectory: directory,
+            optionPressed: optionPressed,
+            commandPressed: commandPressed
+        )
+        switch mode {
+        case .move:
+            // 同目录移动在 FileTransferEngine 中自动跳过；循环嵌套在引擎中拦截并给出提示。
+            app.actions.moveFiles(urls, into: directory, in: browser)
+        case .copy:
+            app.actions.copyFiles(urls, into: directory, in: browser, allowSameDirectory: true)
+        }
+    }
 }
 
 // MARK: - 双击
@@ -185,16 +285,21 @@ struct FileItemInteractionModifier: ViewModifier {
     let browser: BrowserModel
     let column: BrowserModel.Column?
     let acceptsDrop: Bool
+    let isRenaming: Bool
     let onActivate: () -> Void
 
     func body(content: Content) -> some View {
-        content
-            .onDrag { FileDragItem.provider(for: browser.draggedURLs(for: entry, in: column)) }
-            .onDrop(of: Self.dropTypes, isTargeted: nil) { providers in
-                guard acceptsDrop, entry.isBrowsableDirectory else { return false }
-                return acceptDrop(providers, into: entry.url, app: app, browser: browser)
-            }
-            .simultaneousGesture(TapGesture(count: 2).onEnded(onActivate))
+        if isRenaming {
+            content
+        } else {
+            content
+                .onDrag { FileDragItem.provider(for: browser.draggedURLs(for: entry, in: column)) }
+                .onDrop(of: Self.dropTypes, isTargeted: nil) { providers in
+                    guard acceptsDrop, entry.isBrowsableDirectory else { return false }
+                    return acceptDrop(providers, into: entry.url, app: app, browser: browser)
+                }
+                .simultaneousGesture(TapGesture(count: 2).onEnded(onActivate))
+        }
     }
 
     static let dropTypes: [UTType] = [
@@ -209,6 +314,7 @@ extension View {
         browser: BrowserModel,
         column: BrowserModel.Column?,
         acceptsDrop: Bool = true,
+        isRenaming: Bool = false,
         onActivate: @escaping () -> Void
     ) -> some View {
         modifier(FileItemInteractionModifier(
@@ -216,6 +322,7 @@ extension View {
             browser: browser,
             column: column,
             acceptsDrop: acceptsDrop,
+            isRenaming: isRenaming,
             onActivate: onActivate
         ))
     }

@@ -11,6 +11,7 @@ struct IconGridView: View {
 
     @FocusState private var isFocused: Bool
     @State private var columnCount = 1
+    @State private var typeAhead = TypeAheadController()
 
     private let spacing: CGFloat = 12
     private var settings: AppSettings { app.settings }
@@ -38,20 +39,51 @@ struct IconGridView: View {
         .focusEffectDisabled()
         .focused($isFocused)
         .onAppear { isFocused = true }
+        .onChange(of: browser.focusRequest) { _, request in
+            guard let request, request == browser.activeColumn?.id else { return }
+            if let tab, let pane, tab.isDualPane, tab.activePane != pane {
+                return
+            }
+            isFocused = true
+            browser.focusRequest = nil
+        }
         .onKeyPress(.space) {
-            guard let selection = browser.activeSelection else { return .ignored }
+            guard app.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView),
+                  let selection = browser.activeSelection
+            else { return .ignored }
             app.actions.preview(selection)
             return .handled
         }
         .onKeyPress(.return) {
-            guard let selection = browser.activeSelection else { return .ignored }
-            app.actions.open(selection, in: browser)
+            guard app.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView)
+            else { return .ignored }
+            let selected = browser.activeSelectionEntries
+            guard !selected.isEmpty else { return .ignored }
+            if settings.returnKeyAction == .rename, selected.count == 1, let single = selected.first {
+                app.beginRenaming(single, in: browser)
+            } else {
+                app.actions.open(selected, in: browser)
+            }
             return .handled
         }
-        .onKeyPress(.leftArrow) { moveSelection(by: -1) }
-        .onKeyPress(.rightArrow) { moveSelection(by: 1) }
-        .onKeyPress(.upArrow) { moveSelection(by: -columnCount) }
-        .onKeyPress(.downArrow) { moveSelection(by: columnCount) }
+        .onKeyPress(.leftArrow) {
+            guard app.renamingContext == nil, !(NSApp.keyWindow?.firstResponder is NSTextView) else { return .ignored }
+            return moveSelection(by: -1)
+        }
+        .onKeyPress(.rightArrow) {
+            guard app.renamingContext == nil, !(NSApp.keyWindow?.firstResponder is NSTextView) else { return .ignored }
+            return moveSelection(by: 1)
+        }
+        .onKeyPress(.upArrow) {
+            guard app.renamingContext == nil, !(NSApp.keyWindow?.firstResponder is NSTextView) else { return .ignored }
+            return moveSelection(by: -columnCount)
+        }
+        .onKeyPress(.downArrow) {
+            guard app.renamingContext == nil, !(NSApp.keyWindow?.firstResponder is NSTextView) else { return .ignored }
+            return moveSelection(by: columnCount)
+        }
     }
 
     @ViewBuilder
@@ -92,38 +124,68 @@ struct IconGridView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contextMenu { backgroundMenu }
         } else {
-            ScrollView {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: cellSize), spacing: spacing)],
-                    spacing: spacing
-                ) {
-                    ForEach(entries) { entry in
-                        IconCell(
-                            entry: entry,
-                            isSelected: isSelected(entry),
-                            cellSize: cellSize,
-                            showsExtension: settings.showFileExtensions
-                        )
-                        .contextMenu {
-                            FileContextMenu(entry: entry, browser: browser, tab: tab, pane: pane)
-                        }
-                        .fileItemInteraction(
-                            entry: entry,
-                            browser: browser,
-                            column: browser.activeColumn
-                        ) {
-                            app.actions.open(entry, in: browser)
-                        }
-                        .onTapGesture {
-                            handleTap(entry)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: cellSize), spacing: spacing)],
+                        spacing: spacing
+                    ) {
+                        ForEach(entries) { entry in
+                            let isRenaming = app.isInlineRenaming(entry, in: browser)
+                            IconCell(
+                                entry: entry,
+                                isSelected: isSelected(entry),
+                                isCut: app.clipboard.isCut(entry.url),
+                                isRenaming: isRenaming,
+                                cellSize: cellSize,
+                                showsExtension: settings.showFileExtensions,
+                                onRenameCommit: { newName in app.commitInlineRename(newName) },
+                                onRenameCancel: { app.cancelInlineRename() }
+                            )
+                            .id(entry.url)
+                            .contextMenu {
+                                FileContextMenu(
+                                    entry: entry,
+                                    browser: browser,
+                                    tab: tab,
+                                    pane: pane,
+                                    column: browser.activeColumn
+                                )
+                            }
+                            .fileItemInteraction(
+                                entry: entry,
+                                browser: browser,
+                                column: browser.activeColumn,
+                                isRenaming: isRenaming
+                            ) {
+                                app.actions.open(entry, in: browser)
+                            }
+                            .onTapGesture {
+                                handleTap(entry)
+                            }
                         }
                     }
+                    .padding(spacing)
                 }
-                .padding(spacing)
-            }
-            .contextMenu { backgroundMenu }
-            .onDrop(of: FileItemInteractionModifier.dropTypes, isTargeted: nil) { providers in
-                acceptDrop(providers, into: directory, app: app, browser: browser)
+                .contextMenu { backgroundMenu }
+                .onDrop(of: FileItemInteractionModifier.dropTypes, isTargeted: nil) { providers in
+                    acceptDrop(providers, into: directory, app: app, browser: browser)
+                }
+                .onKeyPress(phases: .down) { press in
+                    handleTypeAhead(press, proxy: proxy)
+                }
+                .task(id: browser.activeColumn?.scrollRequest) {
+                    guard let request = browser.activeColumn?.scrollRequest else { return }
+                    try? await Task.sleep(for: .milliseconds(50))
+                    if let matched = entries.first(where: { $0.url.hasSameFileLocation(as: request) }) {
+                        withAnimation(.snappy(duration: 0.15)) {
+                            proxy.scrollTo(matched.url, anchor: .center)
+                        }
+                    }
+                    if let columnID = browser.activeColumn?.id {
+                        browser.consumeScrollRequest(in: columnID)
+                    }
+                }
             }
         }
     }
@@ -174,20 +236,36 @@ struct IconGridView: View {
         return .handled
     }
 
+    private func handleTypeAhead(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard app.renamingContext == nil,
+              let chars = TypeAheadController.extractCharacter(from: press),
+              let columnID = browser.activeColumn?.id
+        else { return .ignored }
+
+        let prefix = typeAhead.append(chars)
+        guard let matched = TypeAheadController.match(
+            prefix: prefix,
+            in: entries,
+            showsExtension: settings.showFileExtensions
+        ) else {
+            return .handled
+        }
+
+        browser.updateSelection([matched.url], in: columnID)
+        withAnimation(.snappy(duration: 0.15)) {
+            proxy.scrollTo(matched.url, anchor: .center)
+        }
+        return .handled
+    }
+
     private func updateColumnCount(width: CGFloat) {
         let available = max(width - spacing * 2, cellSize)
         columnCount = max(1, Int((available + spacing) / (cellSize + spacing)))
     }
 
-    @ViewBuilder
     private var backgroundMenu: some View {
-        Button("新建文件夹") { app.actions.createFolder(in: directory, in: browser) }
-        Button("刷新") { browser.reloadAll() }
-        Divider()
-        Button("在终端中打开") { app.actions.openInTerminal(directory: directory) }
-        Divider()
-        Button(settings.showHiddenFiles ? "隐藏隐藏文件" : "显示隐藏文件") {
-            settings.showHiddenFiles.toggle()
+        DirectoryBackgroundMenu(directory: directory, browser: browser) {
+            browser.reloadAll()
         }
     }
 }
@@ -197,8 +275,12 @@ struct IconGridView: View {
 private struct IconCell: View {
     let entry: FileEntry
     let isSelected: Bool
+    let isCut: Bool
+    let isRenaming: Bool
     let cellSize: CGFloat
     let showsExtension: Bool
+    let onRenameCommit: (String) -> Bool
+    let onRenameCancel: () -> Void
 
     @State private var thumbnail: NSImage?
 
@@ -212,13 +294,25 @@ private struct IconCell: View {
             }
             .frame(height: cellSize * 0.6)
 
-            Text(entry.displayName(includingExtension: showsExtension))
-                .font(.system(size: 11))
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-                .truncationMode(.middle)
+            if isRenaming {
+                InlineRenameField(
+                    initialName: entry.name,
+                    isDirectory: entry.isBrowsableDirectory,
+                    alignment: .center,
+                    font: .systemFont(ofSize: 11),
+                    onCommit: onRenameCommit,
+                    onCancel: onRenameCancel
+                )
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 2)
+            } else {
+                Text(entry.displayName(includingExtension: showsExtension))
+                    .font(.system(size: 11))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 2)
+            }
         }
         .padding(6)
         .background {
@@ -226,7 +320,7 @@ private struct IconCell: View {
                 .fill(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
         }
         .contentShape(Rectangle())
-        .opacity(entry.isHidden ? 0.6 : 1)
+        .opacity(isCut ? 0.45 : (entry.isHidden ? 0.6 : 1))
         .task(id: entry.url) {
             guard !entry.isBrowsableDirectory else { return }
             let image = await ThumbnailProvider.thumbnail(for: entry.url, size: 128)

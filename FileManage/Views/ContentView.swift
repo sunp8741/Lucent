@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct ContentView: View {
@@ -8,22 +9,41 @@ struct ContentView: View {
         @Bindable var app = app
 
         NavigationSplitView {
-            SidebarView(selection: $sidebarSelection) { url in
-                app.browser.navigate(to: url)
-            }
+            SidebarView(
+                selection: $sidebarSelection,
+                onOpen: { url in
+                    app.browser.navigate(to: url)
+                },
+                onEjectVolume: { volume in
+                    app.ejectVolume(volume)
+                },
+                onEmptyTrash: {
+                    app.requestEmptyTrash()
+                }
+            )
             .navigationSplitViewColumnWidth(min: 185, ideal: 214, max: 290)
         } detail: {
             DetailView()
         }
         .focusedSceneValue(\.browserActions, commandActions)
-        .sheet(item: $app.renamingContext) { context in
-            RenameSheet(entry: context.entry) { newName in
-                try app.actions.rename(context.entry, to: newName, in: context.targetBrowser)
-            }
-        }
         .sheet(item: $app.batchRenamingContext) { context in
             BatchRenameSheet(entries: context.entries) { rule in
                 try app.actions.renameBatch(context.entries, using: rule, in: context.targetBrowser)
+            }
+        }
+        .sheet(item: conflictBinding) { pending in
+            FileConflictSheet(conflict: pending.info) { decision in
+                app.transferManager.conflictResolver.respond(decision, for: pending.id)
+            }
+        }
+        .sheet(isPresented: $app.isGoToFolderPresented) {
+            GoToFolderSheet(
+                currentDirectory: app.browser.activeDirectory
+                    ?? app.browser.rootURL
+                    ?? FileManager.default.homeDirectoryForCurrentUser,
+                recentPaths: app.settings.recentPaths
+            ) { url in
+                app.navigateToFolder(url)
             }
         }
         .onKeyPress(KeyEquivalent("w"), phases: .down) { press in
@@ -37,6 +57,46 @@ struct ContentView: View {
             guard press.modifiers == [.command, .option] else { return .ignored }
             app.tabManager.activeTab.toggleDualPane()
             return .handled
+        }
+        .onKeyPress(.tab, phases: .down) { press in
+            guard app.tabManager.activeTab.isDualPane,
+                  !hasActiveOverlay,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView),
+                  press.modifiers.isEmpty || press.modifiers == .control
+            else { return .ignored }
+            let tab = app.tabManager.activeTab
+            tab.activePane = (tab.activePane == .left) ? .right : .left
+            tab.browser.requestFocusForActiveColumn()
+            return .handled
+        }
+        .onKeyPress(.escape, phases: .down) { _ in
+            guard app.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView)
+            else { return .ignored }
+            return app.cancelCutIfNeeded() ? .handled : .ignored
+        }
+        .alert(
+            permanentDeleteTitle,
+            isPresented: permanentDeletePresented,
+            presenting: app.pendingPermanentDelete
+        ) { context in
+            Button("取消", role: .cancel) {
+                app.pendingPermanentDelete = nil
+            }
+            Button("立即删除", role: .destructive) {
+                app.pendingPermanentDelete = nil
+                app.actions.deletePermanently(context.entries, in: context.targetBrowser)
+            }
+        } message: { context in
+            Text(permanentDeleteMessage(for: context.entries))
+        }
+        .alert("确定要清倒废纸篓吗？", isPresented: $app.pendingEmptyTrash) {
+            Button("取消", role: .cancel) {}
+            Button("清倒废纸篓", role: .destructive) {
+                app.actions.emptyTrash(in: app.browser)
+            }
+        } message: {
+            Text("废纸篓中的所有项目都将被永久删除。此操作不可撤销。")
         }
         .alert("操作未完成", isPresented: errorPresented) {
             Button("好", role: .cancel) { app.errorMessage = nil }
@@ -57,6 +117,9 @@ struct ContentView: View {
             syncSidebarSelection()
             saveLastLocation()
         }
+        .onChange(of: app.settings.favoriteLocations) { _, _ in
+            syncSidebarSelection()
+        }
         .onChange(of: app.browser.activeSelection?.url) { _, _ in
             syncPreviewSelection()
         }
@@ -65,6 +128,54 @@ struct ContentView: View {
             syncPreviewSelection()
             saveLastLocation()
         }
+    }
+
+    private var hasActiveOverlay: Bool {
+        app.renamingContext != nil
+            || app.batchRenamingContext != nil
+            || app.isGoToFolderPresented
+            || app.pendingPermanentDelete != nil
+            || app.pendingEmptyTrash
+            || app.transferManager.conflictResolver.currentConflict != nil
+    }
+
+    private var conflictBinding: Binding<FileConflictResolver.PendingConflict?> {
+        Binding(
+            get: { app.transferManager.conflictResolver.currentConflict },
+            set: { newValue in
+                if newValue == nil, let current = app.transferManager.conflictResolver.currentConflict {
+                    app.transferManager.conflictResolver.respond(
+                        FileConflictDecision(resolution: .skip, applyToAll: false),
+                        for: current.id
+                    )
+                }
+            }
+        )
+    }
+
+    private var permanentDeletePresented: Binding<Bool> {
+        Binding(
+            get: { app.pendingPermanentDelete != nil },
+            set: { if !$0 { app.pendingPermanentDelete = nil } }
+        )
+    }
+
+    private var permanentDeleteTitle: String {
+        guard let entries = app.pendingPermanentDelete?.entries, let first = entries.first else {
+            return "确定要立即删除吗？"
+        }
+        if entries.count == 1 {
+            return "确定要立即删除“\(first.name)”吗？"
+        }
+        return "确定要立即删除这 \(entries.count) 个项目吗？"
+    }
+
+    private func permanentDeleteMessage(for entries: [FileEntry]) -> String {
+        guard let first = entries.first else { return "此操作不可撤销。" }
+        if entries.count == 1 {
+            return "“\(first.name)”将被永久删除。此操作不可撤销。"
+        }
+        return "包括“\(first.name)”在内的 \(entries.count) 个项目将被永久删除。此操作不可撤销。"
     }
 
     /// 当前窗口所有标签页、双栏两侧正在显示的目录，以及列表里展开的子目录，交给 FSEvents 监听。
@@ -89,10 +200,12 @@ struct ContentView: View {
         let browser = app.browser
         let actions = app.actions
         let selection = browser.activeSelection
+        let selectedEntries = browser.activeSelectionEntries
         let directory = browser.activeDirectory ?? FileManager.default.homeDirectoryForCurrentUser
 
         var result = BrowserCommandActions()
-        result.hasSelection = selection != nil
+        result.hasSelection = !selectedEntries.isEmpty
+        result.canPaste = app.clipboard.hasCopiedFiles
         result.canGoBack = browser.canGoBack
         result.canGoForward = browser.canGoForward
         result.canCloseTab = app.tabManager.canCloseActiveTab
@@ -110,8 +223,22 @@ struct ContentView: View {
         result.setSortKey = { app.browser.setSortKey($0) }
         result.toggleSortDirection = { app.browser.toggleSortDirection() }
 
+        result.cutSelection = { app.cutSelection(from: browser) }
         result.copySelection = { app.copySelection(from: browser) }
         result.pasteSelection = { app.pasteIntoCurrentDirectory() }
+        result.moveClipboardHere = { app.moveClipboardIntoCurrentDirectory() }
+        result.selectAll = {
+            let candidates: [FileEntry]
+            if browser.viewMode == .list {
+                candidates = browser.visibleEntries
+            } else {
+                candidates = browser.activeColumn?.entries ?? []
+            }
+            let visible = app.settings.showHiddenFiles
+                ? candidates
+                : candidates.filter { !$0.isHidden }
+            browser.selectAll(entries: visible, in: browser.activeColumn?.id)
+        }
         result.undoLastAction = { app.actions.undoLastAction() }
 
         result.newTab = { app.createNewTab() }
@@ -120,21 +247,54 @@ struct ContentView: View {
         result.selectNextTab = { app.tabManager.selectNextTab() }
         result.selectPreviousTab = { app.tabManager.selectPreviousTab() }
 
-        result.openSelection = { if let selection { actions.open(selection) } }
+        result.openSelection = { actions.open(selectedEntries, in: browser) }
         result.previewSelection = { if let selection { actions.preview(selection) } }
         result.revealSelection = { if let selection { actions.revealInFinder(selection) } }
         result.showInfo = { if let selection { actions.showInfo(selection) } }
         result.beginRename = { if let selection { app.beginRenaming(selection, in: browser) } }
-        result.duplicateSelection = { if let selection { actions.duplicate(selection, in: browser) } }
-        result.moveSelectionToTrash = { if let selection { actions.moveToTrash(selection, in: browser) } }
-        result.copySelectionPath = { if let selection { actions.copyPath(selection) } }
-        result.openInTerminal = { if let selection { actions.openInTerminal(selection) } }
-        result.newFolder = { actions.createFolder(in: directory) }
+        result.duplicateSelection = { actions.duplicate(selectedEntries, in: browser) }
+        result.moveSelectionToTrash = { actions.moveToTrash(selectedEntries, in: browser) }
+        result.deleteSelectionImmediately = { app.requestPermanentDelete(selectedEntries, in: browser) }
+        result.copySelectionPath = { actions.copyPaths(selectedEntries) }
+        result.openInTerminal = {
+            if let selection {
+                actions.openInTerminal(selection)
+            } else {
+                actions.openInTerminal(directory: directory)
+            }
+        }
+        result.newFolder = { actions.createFolder(in: directory, in: browser) }
         result.refresh = { browser.reloadAll() }
         result.search = { SearchWindowManager.shared.show(for: app) }
         result.goBack = { browser.goBack() }
         result.goForward = { browser.goForward() }
         result.goUp = { browser.focusPreviousColumn() }
+        result.goToFolder = { app.presentGoToFolder() }
+        result.editLocation = { app.requestPathBarEdit() }
+
+        let fm = FileManager.default
+        result.goHome = {
+            app.navigateToFolder(fm.homeDirectoryForCurrentUser)
+        }
+        result.goDesktop = {
+            if let url = fm.urls(for: .desktopDirectory, in: .userDomainMask).first {
+                app.navigateToFolder(url)
+            }
+        }
+        result.goDocuments = {
+            if let url = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
+                app.navigateToFolder(url)
+            }
+        }
+        result.goDownloads = {
+            if let url = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first {
+                app.navigateToFolder(url)
+            }
+        }
+        result.goApplications = {
+            app.navigateToFolder(URL(fileURLWithPath: "/Applications", isDirectory: true))
+        }
+
         result.toggleHiddenFiles = { app.settings.showHiddenFiles.toggle() }
         result.toggleDualPane = { app.tabManager.activeTab.toggleDualPane() }
         return result
@@ -156,6 +316,16 @@ struct ContentView: View {
             $0.url.standardizedFileURL == root
         }) {
             sidebarSelection = location.id
+            return
+        }
+        if let favorite = app.settings.favoriteLocations.first(where: {
+            $0.url.standardizedFileURL == root
+        }) {
+            sidebarSelection = "favorite:" + favorite.path
+            return
+        }
+        if root == LocationsProvider.trashURL {
+            sidebarSelection = SidebarItemID.trash.rawValue
             return
         }
         if let volume = app.locations.volumes.first(where: { $0.url.standardizedFileURL == root }) {

@@ -4,13 +4,17 @@ import SwiftUI
 /// 由当前窗口提供给主菜单的动作集合。菜单在没有窗口或没有选中项时自动禁用。
 struct BrowserCommandActions {
     var hasSelection = false
+    var canPaste = false
     var canGoBack = false
     var canGoForward = false
     var canCloseTab = false
     var canUndo = false
 
+    var cutSelection: () -> Void = {}
     var copySelection: () -> Void = {}
     var pasteSelection: () -> Void = {}
+    var moveClipboardHere: () -> Void = {}
+    var selectAll: () -> Void = {}
     var undoLastAction: () -> Void = {}
     var openSelection: () -> Void = {}
     var previewSelection: () -> Void = {}
@@ -19,6 +23,7 @@ struct BrowserCommandActions {
     var beginRename: () -> Void = {}
     var duplicateSelection: () -> Void = {}
     var moveSelectionToTrash: () -> Void = {}
+    var deleteSelectionImmediately: () -> Void = {}
     var copySelectionPath: () -> Void = {}
     var openInTerminal: () -> Void = {}
 
@@ -28,6 +33,13 @@ struct BrowserCommandActions {
     var goBack: () -> Void = {}
     var goForward: () -> Void = {}
     var goUp: () -> Void = {}
+    var goToFolder: () -> Void = {}
+    var editLocation: () -> Void = {}
+    var goHome: () -> Void = {}
+    var goDesktop: () -> Void = {}
+    var goDocuments: () -> Void = {}
+    var goDownloads: () -> Void = {}
+    var goApplications: () -> Void = {}
     var toggleHiddenFiles: () -> Void = {}
     var toggleDualPane: () -> Void = {}
 
@@ -63,7 +75,12 @@ struct FileManageCommands: Commands {
 
     private var hasSelection: Bool { actions?.hasSelection ?? false }
 
-    /// 焦点在文本输入框（重命名、地址栏、设置项）时，把编辑命令交还给系统文本编辑器。
+    /// 焦点在文本输入框（重命名、地址栏、搜索框、设置项）时，把编辑命令交还给系统文本编辑器。
+    private func isEditingText() -> Bool {
+        guard let window = NSApp.keyWindow else { return false }
+        return window.firstResponder is NSTextView
+    }
+
     private func forwardToTextEditor(_ selector: Selector) -> Bool {
         guard let window = NSApp.keyWindow,
               window.firstResponder is NSTextView
@@ -107,23 +124,44 @@ struct FileManageCommands: Commands {
             Divider()
         }
 
-        // 文件级的拷贝/粘贴/撤销替换系统默认项：
+        // 文件级的剪切/拷贝/粘贴/移动到此处/全选替换系统默认项：
         // 焦点在文本输入框时转交给文本编辑器，否则作用于当前选中的文件。
         CommandGroup(replacing: .pasteboard) {
-            Button("剪切") { forwardToTextEditor(#selector(NSText.cut(_:))) }
-                .keyboardShortcut("x")
+            Button("剪切") {
+                if !forwardToTextEditor(#selector(NSText.cut(_:))) {
+                    actions?.cutSelection()
+                }
+            }
+            .keyboardShortcut("x")
+
             Button("拷贝") {
                 if !forwardToTextEditor(#selector(NSText.copy(_:))) {
                     actions?.copySelection()
                 }
             }
             .keyboardShortcut("c")
+
             Button("粘贴") {
                 if !forwardToTextEditor(#selector(NSText.paste(_:))) {
                     actions?.pasteSelection()
                 }
             }
             .keyboardShortcut("v")
+
+            Button("将项目移动到此处") {
+                actions?.moveClipboardHere()
+            }
+            .keyboardShortcut("v", modifiers: [.command, .option])
+            .disabled(!(actions?.canPaste ?? false) && !isEditingText())
+
+            Divider()
+
+            Button("全选") {
+                if !forwardToTextEditor(#selector(NSText.selectAll(_:))) {
+                    actions?.selectAll()
+                }
+            }
+            .keyboardShortcut("a")
         }
 
         CommandGroup(replacing: .undoRedo) {
@@ -135,7 +173,7 @@ struct FileManageCommands: Commands {
                 }
             }
             .keyboardShortcut("z")
-            .disabled(!(actions?.canUndo ?? false))
+            .disabled(!(actions?.canUndo ?? false) && !isEditingText())
         }
 
         CommandGroup(after: .pasteboard) {
@@ -191,13 +229,12 @@ struct FileManageCommands: Commands {
             Button("移到废纸篓") { actions?.moveSelectionToTrash() }
                 .keyboardShortcut(.delete, modifiers: [.command])
                 .disabled(!hasSelection)
+            Button("立即删除…") { actions?.deleteSelectionImmediately() }
+                .keyboardShortcut(.delete, modifiers: [.command, .option])
+                .disabled(!hasSelection)
         }
 
-        CommandMenu("浏览") {
-            Button("刷新") { actions?.refresh() }
-                .keyboardShortcut("r")
-                .disabled(actions == nil)
-            Divider()
+        CommandMenu("前往") {
             Button("后退") { actions?.goBack() }
                 .keyboardShortcut("[", modifiers: [.command])
                 .disabled(!(actions?.canGoBack ?? false))
@@ -207,10 +244,42 @@ struct FileManageCommands: Commands {
             Button("上级目录") { actions?.goUp() }
                 .keyboardShortcut(.upArrow, modifiers: [.command])
                 .disabled(actions == nil)
+
             Divider()
-            Button("显示/隐藏隐藏文件") { actions?.toggleHiddenFiles() }
+
+            Button("前往文件夹…") { actions?.goToFolder() }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
                 .disabled(actions == nil)
+            Button("编辑位置栏") { actions?.editLocation() }
+                .keyboardShortcut("l", modifiers: [.command])
+                .disabled(actions == nil)
+
             Divider()
+
+            Button("主目录") { actions?.goHome() }
+                .keyboardShortcut("h", modifiers: [.command, .shift])
+                .disabled(actions == nil)
+            Button("桌面") { actions?.goDesktop() }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+                .disabled(actions == nil)
+            Button("文稿") { actions?.goDocuments() }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                .disabled(actions == nil)
+            Button("下载") { actions?.goDownloads() }
+                .keyboardShortcut("l", modifiers: [.command, .option])
+                .disabled(actions == nil)
+            Button("应用程序") { actions?.goApplications() }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(actions == nil)
+
+            Divider()
+
+            Button("刷新") { actions?.refresh() }
+                .keyboardShortcut("r")
+                .disabled(actions == nil)
+            Button("显示/隐藏隐藏文件") { actions?.toggleHiddenFiles() }
+                .keyboardShortcut(".", modifiers: [.command, .shift])
+                .disabled(actions == nil)
             Button("切换双栏模式") { actions?.toggleDualPane() }
                 .keyboardShortcut("d", modifiers: [.command, .option])
                 .disabled(actions == nil)

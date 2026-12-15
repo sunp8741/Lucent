@@ -13,6 +13,8 @@ struct BrowserColumnView: View {
     var pane: TabItem.Pane? = nil
     @FocusState.Binding var focusedColumnID: UUID?
     @State private var scrollTarget: URL?
+    @State private var anchorView: NSView?
+    @State private var typeAhead = TypeAheadController()
     let onFocusMove: (MoveDirection) -> Void
 
     private var effectiveBrowser: BrowserModel {
@@ -50,8 +52,8 @@ struct BrowserColumnView: View {
             guard let request = column.scrollRequest else { return }
             // 选中项可能是刚加载出来的，等 List 完成一次布局后再滚动。
             try? await Task.sleep(for: .milliseconds(60))
-            if let row = visibleEntries.firstIndex(where: { $0.url == request }) {
-                ListScrollHelper.scrollToRow(row, rowCount: visibleEntries.count)
+            if let row = visibleEntries.firstIndex(where: { $0.url.hasSameFileLocation(as: request) }) {
+                ListScrollHelper.scrollToRow(row, rowCount: visibleEntries.count, anchorView: anchorView)
             }
             scrollTarget = request
             effectiveBrowser.consumeScrollRequest(in: column.id)
@@ -154,13 +156,18 @@ struct BrowserColumnView: View {
     private var fileList: some View {
         List(selection: selectionBinding) {
             ForEach(visibleEntries) { entry in
+                let isRenaming = app.isInlineRenaming(entry, in: effectiveBrowser)
                 FileRowView(
                     entry: entry,
                     iconSize: settings.iconSize,
                     showsExtension: settings.showFileExtensions,
                     isEmphasized: isFocused
                         && appearsActive
-                        && column.selection.contains(entry.url)
+                        && column.selection.contains(entry.url),
+                    isCut: app.clipboard.isCut(entry.url),
+                    isRenaming: isRenaming,
+                    onRenameCommit: { newName in app.commitInlineRename(newName) },
+                    onRenameCancel: { app.cancelInlineRename() }
                 )
                 .tag(entry.url)
                 .id(entry.url)
@@ -171,13 +178,15 @@ struct BrowserColumnView: View {
                         entry: entry,
                         browser: effectiveBrowser,
                         tab: tab,
-                        pane: pane
+                        pane: pane,
+                        column: column
                     )
                 }
                 .fileItemInteraction(
                     entry: entry,
                     browser: effectiveBrowser,
-                    column: column
+                    column: column,
+                    isRenaming: isRenaming
                 ) {
                     app.actions.open(entry, in: effectiveBrowser)
                 }
@@ -185,30 +194,74 @@ struct BrowserColumnView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .background(ListAnchorReader { view in
+            anchorView = view
+        })
         .contextMenu { backgroundMenu }
         .onDrop(of: Self.dropContentTypes, isTargeted: nil) { providers in
             acceptDrop(providers, into: column.url, app: app, browser: effectiveBrowser)
         }
         .focused($focusedColumnID, equals: column.id)
         .onKeyPress(.space) {
-            guard let selection = effectiveBrowser.activeSelection else { return .ignored }
+            guard app.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView),
+                  let selection = effectiveBrowser.activeSelection
+            else { return .ignored }
             app.actions.preview(selection)
             return .handled
         }
         .onKeyPress(.return) {
-            guard let selection = effectiveBrowser.activeSelection else { return .ignored }
-            app.actions.open(selection, in: effectiveBrowser)
+            guard app.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView)
+            else { return .ignored }
+            let entries = effectiveBrowser.activeSelectionEntries
+            guard !entries.isEmpty else { return .ignored }
+            if settings.returnKeyAction == .rename, entries.count == 1, let single = entries.first {
+                app.beginRenaming(single, in: effectiveBrowser)
+            } else {
+                app.actions.open(entries, in: effectiveBrowser)
+            }
             return .handled
         }
         .onKeyPress(.leftArrow) {
+            guard app.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView)
+            else { return .ignored }
             onFocusMove(.left)
             return .handled
         }
         .onKeyPress(.rightArrow) {
+            guard app.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView)
+            else { return .ignored }
             onFocusMove(.right)
             return .handled
         }
+        .onKeyPress(phases: .down) { press in
+            handleTypeAhead(press)
+        }
         .scrollPosition(id: $scrollTarget, anchor: .center)
+    }
+
+    private func handleTypeAhead(_ press: KeyPress) -> KeyPress.Result {
+        guard app.renamingContext == nil,
+              let chars = TypeAheadController.extractCharacter(from: press)
+        else { return .ignored }
+
+        let prefix = typeAhead.append(chars)
+        guard let index = TypeAheadController.matchIndex(
+            prefix: prefix,
+            in: visibleEntries,
+            showsExtension: settings.showFileExtensions
+        ) else {
+            return .handled
+        }
+
+        let matched = visibleEntries[index]
+        effectiveBrowser.updateSelection([matched.url], in: column.id)
+        ListScrollHelper.scrollToRow(index, rowCount: visibleEntries.count, anchorView: anchorView)
+        scrollTarget = matched.url
+        return .handled
     }
 
     private var selectionBinding: Binding<Set<URL>> {
@@ -230,16 +283,9 @@ struct BrowserColumnView: View {
 
     // MARK: - Menus
 
-    @ViewBuilder
     private var backgroundMenu: some View {
-        Button("新建文件夹") { app.actions.createFolder(in: column.url, in: effectiveBrowser) }
-        Button("刷新") { effectiveBrowser.refreshDirectory(column.url) }
-        Divider()
-        Button("在终端中打开") { app.actions.openInTerminal(directory: column.url) }
-        Divider()
-        Button(settings.showHiddenFiles ? "隐藏隐藏文件" : "显示隐藏文件") {
-            settings.showHiddenFiles.toggle()
+        DirectoryBackgroundMenu(directory: column.url, browser: effectiveBrowser) {
+            effectiveBrowser.refreshDirectory(column.url)
         }
     }
-
 }

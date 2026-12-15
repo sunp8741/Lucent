@@ -17,6 +17,8 @@ struct FileListView: View {
     @State private var kindWidth: CGFloat = 110
     @State private var dragStartWidth: CGFloat?
     @State private var scrollTarget: URL?
+    @State private var anchorView: NSView?
+    @State private var typeAhead = TypeAheadController()
 
     private var settings: AppSettings { app.settings }
 
@@ -33,6 +35,13 @@ struct FileListView: View {
         }
     }
 
+    private var visibleEntryItems: [FileEntry] {
+        rows.compactMap { row in
+            if case .entry(let entry) = row.content { return entry }
+            return nil
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -40,17 +49,25 @@ struct FileListView: View {
             content
         }
         .background(Color(nsColor: .controlBackgroundColor))
+        .onChange(of: browser.focusRequest) { _, request in
+            guard let request, request == browser.activeColumn?.id else { return }
+            if let tab, let pane, tab.isDualPane, tab.activePane != pane {
+                return
+            }
+            isFocused = true
+            browser.focusRequest = nil
+        }
         .task(id: browser.activeColumn?.scrollRequest) {
             guard let request = browser.activeColumn?.scrollRequest else { return }
             // 等 List 完成一次布局后再滚动到目标。
             try? await Task.sleep(for: .milliseconds(60))
 
             let targetRow = rows.firstIndex { row in
-                if case .entry(let entry) = row.content { return entry.url == request }
+                if case .entry(let entry) = row.content { return entry.url.hasSameFileLocation(as: request) }
                 return false
             }
             if let targetRow {
-                ListScrollHelper.scrollToRow(targetRow, rowCount: rows.count)
+                ListScrollHelper.scrollToRow(targetRow, rowCount: rows.count, anchorView: anchorView)
             }
             scrollTarget = request
 
@@ -190,23 +207,40 @@ struct FileListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .background(ListAnchorReader { view in
+            anchorView = view
+        })
         .contextMenu { backgroundMenu }
         .onDrop(of: FileItemInteractionModifier.dropTypes, isTargeted: nil) { providers in
             acceptDrop(providers, into: directory, app: app, browser: browser)
         }
         .focused($isFocused)
         .onKeyPress(.space) {
-            guard let selection = browser.activeSelection else { return .ignored }
+            guard app.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView),
+                  let selection = browser.activeSelection
+            else { return .ignored }
             app.actions.preview(selection)
             return .handled
         }
         .onKeyPress(.return) {
-            guard let selection = browser.activeSelection else { return .ignored }
-            app.actions.open(selection, in: browser)
+            guard app.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView)
+            else { return .ignored }
+            let entries = browser.activeSelectionEntries
+            guard !entries.isEmpty else { return .ignored }
+            if settings.returnKeyAction == .rename, entries.count == 1, let single = entries.first {
+                app.beginRenaming(single, in: browser)
+            } else {
+                app.actions.open(entries, in: browser)
+            }
             return .handled
         }
         .onKeyPress(.leftArrow) {
-            guard let selection = browser.activeSelection else { return .ignored }
+            guard app.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView),
+                  let selection = browser.activeSelection
+            else { return .ignored }
             if selection.isBrowsableDirectory, browser.isExpanded(selection.url) {
                 browser.toggleExpanded(selection.url)
             } else {
@@ -215,13 +249,19 @@ struct FileListView: View {
             return .handled
         }
         .onKeyPress(.rightArrow) {
-            guard let selection = browser.activeSelection else { return .ignored }
+            guard app.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView),
+                  let selection = browser.activeSelection
+            else { return .ignored }
             if selection.isBrowsableDirectory, !browser.isExpanded(selection.url) {
                 browser.toggleExpanded(selection.url)
             } else {
                 app.actions.open(selection, in: browser)
             }
             return .handled
+        }
+        .onKeyPress(phases: .down) { press in
+            handleTypeAhead(press)
         }
         .scrollPosition(id: $scrollTarget, anchor: .center)
     }
@@ -240,29 +280,39 @@ struct FileListView: View {
             .padding(.leading, CGFloat(row.depth) * 16 + 15)
             .listRowSeparator(.hidden)
         case .entry(let entry):
-            entryRow(entry, depth: row.depth)
+            let isRenaming = app.isInlineRenaming(entry, in: browser)
+            entryRow(entry, depth: row.depth, isRenaming: isRenaming)
                 .tag(entry.url)
                 .id(entry.url)
                 .listRowSeparator(.hidden)
                 .contextMenu {
-                    FileContextMenu(entry: entry, browser: browser, tab: tab, pane: pane)
+                    FileContextMenu(
+                        entry: entry,
+                        browser: browser,
+                        tab: tab,
+                        pane: pane,
+                        column: browser.activeColumn
+                    )
                 }
                 .fileItemInteraction(
                     entry: entry,
                     browser: browser,
                     column: browser.activeColumn,
-                    acceptsDrop: true
+                    acceptsDrop: true,
+                    isRenaming: isRenaming
                 ) {
                     app.actions.open(entry, in: browser)
                 }
         }
     }
 
-    private func entryRow(_ entry: FileEntry, depth: Int) -> some View {
+    private func entryRow(_ entry: FileEntry, depth: Int, isRenaming: Bool) -> some View {
         // 蓝色高亮只出现在列表获得焦点时，此时文字反白；失焦的灰底选中保持正文色。
         let emphasized = isFocused
             && appearsActive
             && browser.activeColumn?.selection.contains(entry.url) == true
+        let isCut = app.clipboard.isCut(entry.url)
+        let rowOpacity: Double = isCut ? 0.45 : (entry.isHidden ? 0.6 : 1.0)
 
         return HStack(spacing: 0) {
             HStack(spacing: 5) {
@@ -273,11 +323,22 @@ struct FileListView: View {
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
                     .frame(width: settings.iconSize.dimension, height: settings.iconSize.dimension)
-                Text(entry.displayName(includingExtension: settings.showFileExtensions))
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.rowText(emphasized: emphasized))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+
+                if isRenaming {
+                    InlineRenameField(
+                        initialName: entry.name,
+                        isDirectory: entry.isBrowsableDirectory,
+                        onCommit: { newName in app.commitInlineRename(newName) },
+                        onCancel: { app.cancelInlineRename() }
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text(entry.displayName(includingExtension: settings.showFileExtensions))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.rowText(emphasized: emphasized))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 Spacer(minLength: 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -293,7 +354,7 @@ struct FileListView: View {
                 .frame(width: kindWidth, alignment: .leading)
         }
         .font(.system(size: 12))
-        .opacity(entry.isHidden ? 0.6 : 1)
+        .opacity(rowOpacity)
         .padding(.vertical, min(settings.iconSize.rowVerticalPadding, 4))
         .contentShape(Rectangle())
     }
@@ -316,6 +377,34 @@ struct FileListView: View {
         }
     }
 
+    private func handleTypeAhead(_ press: KeyPress) -> KeyPress.Result {
+        guard app.renamingContext == nil,
+              let chars = TypeAheadController.extractCharacter(from: press),
+              let columnID = browser.activeColumn?.id
+        else { return .ignored }
+
+        let prefix = typeAhead.append(chars)
+        guard let matched = TypeAheadController.match(
+            prefix: prefix,
+            in: visibleEntryItems,
+            showsExtension: settings.showFileExtensions
+        ) else {
+            return .handled
+        }
+
+        browser.updateSelection([matched.url], in: columnID)
+        if let rowIndex = rows.firstIndex(where: {
+            if case .entry(let entry) = $0.content {
+                return entry.url.hasSameFileLocation(as: matched.url)
+            }
+            return false
+        }) {
+            ListScrollHelper.scrollToRow(rowIndex, rowCount: rows.count, anchorView: anchorView)
+        }
+        scrollTarget = matched.url
+        return .handled
+    }
+
     private var selectionBinding: Binding<Set<URL>> {
         Binding(
             get: { browser.activeColumn?.selection ?? [] },
@@ -331,15 +420,9 @@ struct FileListView: View {
 
     // MARK: - Menus
 
-    @ViewBuilder
     private var backgroundMenu: some View {
-        Button("新建文件夹") { app.actions.createFolder(in: directory, in: browser) }
-        Button("刷新") { browser.reloadAll() }
-        Divider()
-        Button("在终端中打开") { app.actions.openInTerminal(directory: directory) }
-        Divider()
-        Button(settings.showHiddenFiles ? "隐藏隐藏文件" : "显示隐藏文件") {
-            settings.showHiddenFiles.toggle()
+        DirectoryBackgroundMenu(directory: directory, browser: browser) {
+            browser.reloadAll()
         }
     }
 }

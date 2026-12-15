@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SidebarView: View {
     @Environment(AppSettings.self) private var settings
@@ -7,7 +8,10 @@ struct SidebarView: View {
 
     @Binding var selection: String?
     @FocusState private var isListFocused: Bool
+    @State private var isFavoritesTargeted = false
     let onOpen: (URL) -> Void
+    var onEjectVolume: (LocationsProvider.Volume) -> Void = { _ in }
+    var onEmptyTrash: () -> Void = {}
 
     private var commonLocations: [SidebarLocation] {
         SidebarLocation.commonLocations().filter { settings.isSidebarItemVisible($0.id) }
@@ -23,35 +27,49 @@ struct SidebarView: View {
         return locations.volumes
     }
 
+    private var showsTrash: Bool {
+        settings.isSidebarItemVisible(SidebarItemID.trash.rawValue)
+    }
+
     var body: some View {
         List(selection: $selection) {
-            if !commonLocations.isEmpty || !settings.favoriteLocations.isEmpty {
-                Section("个人收藏") {
-                    ForEach(commonLocations) { location in
-                        sidebarRow(
-                            title: location.title,
-                            symbolName: location.symbolName,
-                            tag: location.id,
-                            url: location.url
-                        )
-                    }
-                    ForEach(settings.favoriteLocations) { favorite in
-                        sidebarRow(
-                            title: favorite.name,
-                            symbolName: "star",
-                            tag: "favorite:" + favorite.path,
-                            url: favorite.url
-                        )
-                        .contextMenu {
-                            Button("从收藏中移除") {
-                                settings.removeFavorite(favorite.url)
-                            }
+            Section {
+                ForEach(commonLocations) { location in
+                    sidebarRow(
+                        title: location.title,
+                        symbolName: location.symbolName,
+                        tag: location.id,
+                        url: location.url
+                    )
+                }
+                ForEach(settings.favoriteLocations) { favorite in
+                    sidebarRow(
+                        title: favorite.name,
+                        symbolName: "star",
+                        tag: "favorite:" + favorite.path,
+                        url: favorite.url
+                    )
+                    .contextMenu {
+                        Button("从收藏中移除") {
+                            settings.removeFavorite(favorite.url)
                         }
                     }
+                    .onDrop(of: FileItemInteractionModifier.dropTypes, isTargeted: nil) { providers in
+                        handleFavoriteDrop(providers, before: favorite.path)
+                    }
                 }
+                .onMove { source, destination in
+                    settings.moveFavorite(fromOffsets: source, toOffset: destination)
+                }
+            } header: {
+                Text("个人收藏")
+                    .foregroundStyle(isFavoritesTargeted ? Color.accentColor : Color.secondary)
+            }
+            .onDrop(of: FileItemInteractionModifier.dropTypes, isTargeted: $isFavoritesTargeted) { providers in
+                handleFavoriteDrop(providers, before: nil)
             }
 
-            if !cloudLocations.isEmpty || !volumes.isEmpty {
+            if !cloudLocations.isEmpty || !volumes.isEmpty || showsTrash {
                 Section("位置") {
                     ForEach(cloudLocations) { location in
                         sidebarRow(
@@ -62,12 +80,25 @@ struct SidebarView: View {
                         )
                     }
                     ForEach(volumes) { volume in
+                        volumeRow(volume)
+                    }
+                    if showsTrash {
+                        let trash = locations.trashLocation
                         sidebarRow(
-                            title: volume.name,
-                            symbolName: volume.symbolName,
-                            tag: volume.id,
-                            url: volume.url
+                            title: trash.title,
+                            symbolName: trash.symbolName,
+                            tag: trash.id,
+                            url: trash.url
                         )
+                        .contextMenu {
+                            Button("打开废纸篓") {
+                                onOpen(trash.url)
+                            }
+                            Divider()
+                            Button("清倒废纸篓…", role: .destructive) {
+                                onEmptyTrash()
+                            }
+                        }
                     }
                 }
             }
@@ -96,10 +127,65 @@ struct SidebarView: View {
             )
     }
 
+    private func volumeRow(_ volume: LocationsProvider.Volume) -> some View {
+        let emphasized = selection == volume.id && isListFocused && appearsActive
+
+        return HStack(spacing: 6) {
+            Label(volume.name, systemImage: volume.symbolName)
+                .foregroundStyle(Color.rowText(emphasized: emphasized))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 4)
+            if volume.isEjectable {
+                Button {
+                    onEjectVolume(volume)
+                } label: {
+                    Image(systemName: "eject.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(emphasized ? Color.white.opacity(0.85) : Color.secondary)
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("推出“\(volume.name)”")
+            }
+        }
+        .tag(volume.id)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                onOpen(volume.url)
+            }
+        )
+    }
+
+    private func handleFavoriteDrop(_ providers: [NSItemProvider], before targetPath: String?) -> Bool {
+        extractDroppedFileURLs(from: providers) { urls in
+            for rawURL in urls {
+                let url = rawURL.standardizedFileURL
+                let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+                guard values?.isDirectory == true, values?.isPackage != true else { continue }
+                if settings.isFavorite(url) {
+                    if let targetPath {
+                        settings.moveFavorite(draggedPath: url.path, beforePath: targetPath)
+                    }
+                } else {
+                    settings.addFavorite(url)
+                    if let targetPath {
+                        settings.moveFavorite(draggedPath: url.path, beforePath: targetPath)
+                    }
+                }
+            }
+        }
+    }
+
     private func url(for id: String) -> URL? {
         if id.hasPrefix("favorite:") {
             let path = String(id.dropFirst("favorite:".count))
             return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        if id == SidebarItemID.trash.rawValue {
+            return LocationsProvider.trashURL
         }
         if let location = SidebarLocation.commonLocations().first(where: { $0.id == id }) {
             return location.url

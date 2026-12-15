@@ -14,6 +14,12 @@ struct BatchRenamingContext: Identifiable {
     let targetBrowser: BrowserModel
 }
 
+struct PermanentDeleteContext: Identifiable {
+    let id = UUID()
+    let entries: [FileEntry]
+    let targetBrowser: BrowserModel
+}
+
 @MainActor
 @Observable
 final class AppState {
@@ -27,6 +33,7 @@ final class AppState {
     let preview: PreviewManager
     let undoHistory: UndoHistory
     let clipboard: ClipboardWatcher
+    let transferManager: FileTransferManager
 
     var browser: BrowserModel {
         tabManager.activeTab.browser
@@ -36,6 +43,16 @@ final class AppState {
     var renamingContext: RenamingContext?
     /// 正在批量重命名的上下文。
     var batchRenamingContext: BatchRenamingContext?
+    /// 待确认的立即删除操作。
+    var pendingPermanentDelete: PermanentDeleteContext?
+    /// 待确认的清倒废纸篓操作。
+    var pendingEmptyTrash = false
+    /// 是否弹出「前往文件夹」对话框。
+    var isGoToFolderPresented = false
+    /// 递增以请求底部地址栏进入编辑模式并全选。
+    var pathBarEditRequestToken = 0
+    /// 行内重命名校验失败提示（用于保持可编辑态或反馈错误）。
+    var renameErrorMessage: String?
     var renamingEntry: FileEntry? {
         get { renamingContext?.entry }
         set {
@@ -59,12 +76,15 @@ final class AppState {
         let tabManager = TabManager(initialURL: initialURL)
         let preview = PreviewManager()
         let undoHistory = UndoHistory()
+        let transferManager = FileTransferManager()
         let actions = FileActions(
             browserProvider: { [weak tabManager] in
                 tabManager?.activeTab.browser ?? BrowserModel()
             },
             preview: preview,
-            undoHistory: undoHistory
+            undoHistory: undoHistory,
+            transferManager: transferManager,
+            settings: settings
         )
 
         self.settings = settings
@@ -72,11 +92,15 @@ final class AppState {
         self.tabManager = tabManager
         self.preview = preview
         self.undoHistory = undoHistory
+        self.transferManager = transferManager
         self.actions = actions
         self.clipboard = ClipboardWatcher()
 
         actions.presentError = { [weak self] message in
             self?.errorMessage = message
+        }
+        actions.onClipboardChanged = { [weak self] in
+            self?.clipboard.refresh()
         }
 
         preview.onClose = { [weak self] in
@@ -121,23 +145,141 @@ final class AppState {
             }
             batchRenamingContext = BatchRenamingContext(entries: entries, targetBrowser: target)
         } else {
+            renameErrorMessage = nil
             renamingContext = RenamingContext(entry: entry, targetBrowser: target)
         }
     }
 
+    func isInlineRenaming(_ entry: FileEntry, in targetBrowser: BrowserModel) -> Bool {
+        guard let context = renamingContext else { return false }
+        return context.targetBrowser === targetBrowser
+            && context.entry.url.hasSameFileLocation(as: entry.url)
+    }
+
+    @discardableResult
+    func commitInlineRename(_ newName: String) -> Bool {
+        guard let context = renamingContext else { return true }
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed == context.entry.name {
+            renamingContext = nil
+            renameErrorMessage = nil
+            context.targetBrowser.requestFocusForActiveColumn()
+            return true
+        }
+        do {
+            try actions.rename(context.entry, to: newName, in: context.targetBrowser)
+            renamingContext = nil
+            renameErrorMessage = nil
+            context.targetBrowser.requestFocusForActiveColumn()
+            return true
+        } catch {
+            renameErrorMessage = error.localizedDescription
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func cancelInlineRename() {
+        let target = renamingContext?.targetBrowser
+        renamingContext = nil
+        renameErrorMessage = nil
+        target?.requestFocusForActiveColumn()
+    }
+
+    // MARK: - Permanent delete & Trash
+
+    func requestPermanentDelete(_ entries: [FileEntry], in targetBrowser: BrowserModel? = nil) {
+        guard !entries.isEmpty else { return }
+        pendingPermanentDelete = PermanentDeleteContext(
+            entries: entries,
+            targetBrowser: targetBrowser ?? browser
+        )
+    }
+
+    func requestEmptyTrash() {
+        pendingEmptyTrash = true
+    }
+
+    // MARK: - Navigation & Creation helpers
+
+    func requestPathBarEdit() {
+        pathBarEditRequestToken &+= 1
+    }
+
+    func presentGoToFolder() {
+        isGoToFolderPresented = true
+    }
+
+    func navigateToFolder(_ url: URL) {
+        browser.navigate(to: url)
+        settings.recordRecentPath(url.standardizedFileURL.path)
+    }
+
+    func createFile(template: FileTemplate, in directory: URL, targetBrowser: BrowserModel? = nil) {
+        let target = targetBrowser ?? browser
+        actions.createFile(template: template, in: directory, in: target) { [weak self] entry in
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                // 等待目录刷新把新文件纳入可见条目后，再挂载行内重命名编辑框以稳定获得焦点。
+                for _ in 0..<30 {
+                    if target.visibleEntries.contains(where: { $0.url.hasSameFileLocation(as: entry.url) }) {
+                        break
+                    }
+                    try? await Task.sleep(for: .milliseconds(15))
+                }
+                guard let self else { return }
+                self.renameErrorMessage = nil
+                self.renamingContext = RenamingContext(entry: entry, targetBrowser: target)
+            }
+        }
+    }
+
+    func ejectVolume(_ volume: LocationsProvider.Volume) {
+        let volumeURL = volume.url
+        actions.ejectVolume(volume) { [weak self] in
+            guard let self else { return }
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            for tab in self.tabManager.tabs {
+                for paneBrowser in [tab.leftBrowser, tab.rightBrowser] {
+                    if let current = paneBrowser.activeDirectory ?? paneBrowser.rootURL,
+                       FileTransferEngine.isSelfOrDescendant(source: volumeURL, destinationDirectory: current) {
+                        paneBrowser.navigate(to: home)
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: - Clipboard
+
+    func cutSelection(from browser: BrowserModel? = nil) {
+        let target = browser ?? self.browser
+        let urls = target.activeSelectionURLs
+        guard !urls.isEmpty else { return }
+        actions.cutItems(urls)
+    }
 
     func copySelection(from browser: BrowserModel? = nil) {
         let target = browser ?? self.browser
         let urls = target.activeSelectionURLs
         guard !urls.isEmpty else { return }
         actions.copyItems(urls)
-        clipboard.refresh()
     }
 
     func pasteIntoCurrentDirectory() {
         guard let directory = browser.activeDirectory else { return }
         actions.paste(into: directory, in: browser)
+    }
+
+    func moveClipboardIntoCurrentDirectory() {
+        guard let directory = browser.activeDirectory else { return }
+        actions.moveClipboardItems(into: directory, in: browser)
+    }
+
+    func cancelCutIfNeeded() -> Bool {
+        guard clipboard.hasCutFiles else { return false }
+        clipboard.cancelCut()
+        return true
     }
 
     // MARK: - File system watching

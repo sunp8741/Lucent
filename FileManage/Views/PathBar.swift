@@ -3,6 +3,7 @@ import SwiftUI
 /// 底部路径面包屑：逐级可点击，导航到任一上级目录。
 struct PathBar: View {
     let url: URL
+    var editRequestToken: Int = 0
     let onNavigate: (URL) -> Void
 
     @State private var isEditing = false
@@ -60,6 +61,7 @@ struct PathBar: View {
         .frame(height: 26)
         .background(.bar)
         .onChange(of: url) { _, _ in cancelEditing() }
+        .onChange(of: editRequestToken) { _, _ in beginEditing() }
     }
 
     private var breadcrumbScroll: some View {
@@ -127,7 +129,7 @@ struct PathBar: View {
     }
 
     private func commitEditing() {
-        guard let resolved = PathInputResolver.resolve(draft) else { return }
+        guard let resolved = PathInputResolver.resolve(draft, relativeTo: url) else { return }
         let directory = (resolved.isDirectory && !resolved.isPackage)
             ? resolved.url
             : resolved.url.deletingLastPathComponent()

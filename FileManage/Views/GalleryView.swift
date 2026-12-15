@@ -39,16 +39,41 @@ struct GalleryView: View {
         .focusEffectDisabled()
         .focused($isFocused)
         .onAppear { isFocused = true }
-        .onKeyPress(.leftArrow) { moveSelection(by: -1) }
-        .onKeyPress(.rightArrow) { moveSelection(by: 1) }
+        .onChange(of: browser.focusRequest) { _, request in
+            guard let request, request == browser.activeColumn?.id else { return }
+            if let tab, let pane, tab.isDualPane, tab.activePane != pane {
+                return
+            }
+            isFocused = true
+            browser.focusRequest = nil
+        }
+        .onKeyPress(.leftArrow) {
+            guard app.renamingContext == nil, !(NSApp.keyWindow?.firstResponder is NSTextView) else { return .ignored }
+            return moveSelection(by: -1)
+        }
+        .onKeyPress(.rightArrow) {
+            guard app.renamingContext == nil, !(NSApp.keyWindow?.firstResponder is NSTextView) else { return .ignored }
+            return moveSelection(by: 1)
+        }
         .onKeyPress(.space) {
-            guard let selection = selectedEntry else { return .ignored }
+            guard app.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView),
+                  let selection = selectedEntry
+            else { return .ignored }
             app.actions.preview(selection)
             return .handled
         }
         .onKeyPress(.return) {
-            guard let selection = selectedEntry else { return .ignored }
-            app.actions.open(selection, in: browser)
+            guard app.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView)
+            else { return .ignored }
+            let selected = browser.activeSelectionEntries
+            guard !selected.isEmpty else { return .ignored }
+            if settings.returnKeyAction == .rename, selected.count == 1, let single = selected.first {
+                app.beginRenaming(single, in: browser)
+            } else {
+                app.actions.open(selected, in: browser)
+            }
             return .handled
         }
     }
@@ -118,10 +143,21 @@ struct GalleryView: View {
     private var infoBar: some View {
         HStack(spacing: 8) {
             if let entry = selectedEntry {
-                Text(entry.displayName(includingExtension: settings.showFileExtensions))
-                    .font(.callout.weight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if app.isInlineRenaming(entry, in: browser) {
+                    InlineRenameField(
+                        initialName: entry.name,
+                        isDirectory: entry.isBrowsableDirectory,
+                        font: .systemFont(ofSize: 12),
+                        onCommit: { newName in app.commitInlineRename(newName) },
+                        onCancel: { app.cancelInlineRename() }
+                    )
+                    .frame(maxWidth: 280)
+                } else {
+                    Text(entry.displayName(includingExtension: settings.showFileExtensions))
+                        .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 Text("·").foregroundStyle(.tertiary)
                 Text(listSizeText(for: entry))
                     .foregroundStyle(.secondary)
@@ -151,12 +187,19 @@ struct GalleryView: View {
                     ForEach(entries) { entry in
                         GalleryThumbnail(
                             entry: entry,
-                            isSelected: isSelected(entry)
+                            isSelected: isSelected(entry),
+                            isCut: app.clipboard.isCut(entry.url)
                         )
                         .id(entry.url)
                         .onTapGesture { select(entry) }
                         .contextMenu {
-                            FileContextMenu(entry: entry, browser: browser, tab: tab, pane: pane)
+                            FileContextMenu(
+                                entry: entry,
+                                browser: browser,
+                                tab: tab,
+                                pane: pane,
+                                column: browser.activeColumn
+                            )
                         }
                     }
                 }
@@ -197,15 +240,9 @@ struct GalleryView: View {
         return .handled
     }
 
-    @ViewBuilder
     private var backgroundMenu: some View {
-        Button("新建文件夹") { app.actions.createFolder(in: directory, in: browser) }
-        Button("刷新") { browser.reloadAll() }
-        Divider()
-        Button("在终端中打开") { app.actions.openInTerminal(directory: directory) }
-        Divider()
-        Button(settings.showHiddenFiles ? "隐藏隐藏文件" : "显示隐藏文件") {
-            settings.showHiddenFiles.toggle()
+        DirectoryBackgroundMenu(directory: directory, browser: browser) {
+            browser.reloadAll()
         }
     }
 }
@@ -215,6 +252,7 @@ struct GalleryView: View {
 private struct GalleryThumbnail: View {
     let entry: FileEntry
     let isSelected: Bool
+    let isCut: Bool
 
     @State private var thumbnail: NSImage?
 
@@ -243,6 +281,7 @@ private struct GalleryThumbnail: View {
                 .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
         }
         .contentShape(Rectangle())
+        .opacity(isCut ? 0.45 : 1)
         .task(id: entry.url) {
             guard !entry.isBrowsableDirectory else { return }
             let image = await ThumbnailProvider.thumbnail(for: entry.url, size: 128)

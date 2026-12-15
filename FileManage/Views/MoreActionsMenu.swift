@@ -22,6 +22,14 @@ struct MoreActionsMenu: View {
                 app.actions.createFolder(in: directory, in: browser)
             }
 
+            Menu("新建文件") {
+                ForEach(FileTemplate.allCases) { template in
+                    Button(template.title) {
+                        app.createFile(template: template, in: directory, targetBrowser: browser)
+                    }
+                }
+            }
+
             Button("在新标签页中打开") {
                 if let selectedDirectory {
                     app.createNewTab(url: selectedDirectory.url)
@@ -31,6 +39,11 @@ struct MoreActionsMenu: View {
 
             Button("粘贴项目") {
                 app.pasteIntoCurrentDirectory()
+            }
+            .disabled(!app.clipboard.hasCopiedFiles)
+
+            Button("将项目移动到此处") {
+                app.moveClipboardIntoCurrentDirectory()
             }
             .disabled(!app.clipboard.hasCopiedFiles)
 

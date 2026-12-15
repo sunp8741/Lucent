@@ -54,6 +54,13 @@ private struct GeneralSettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+
+                Picker("回车键行为", selection: $settings.returnKeyAction) {
+                    ForEach(ReturnKeyAction.allCases) { action in
+                        Text(action.title)
+                            .tag(action)
+                    }
+                }
             }
 
             Section("启动") {
@@ -179,11 +186,33 @@ private struct OpenCommandSettingsView: View {
     @Environment(AppSettings.self) private var settings
     @State private var revealEnabled = false
     @State private var currentViewerName: String?
+    @State private var installedTerminals: [TerminalApp] = []
 
     var body: some View {
         @Bindable var settings = settings
 
         VStack(alignment: .leading, spacing: 10) {
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Picker("默认终端", selection: defaultTerminalBinding) {
+                            ForEach(installedTerminals) { terminal in
+                                Text(terminal.name).tag(terminal.bundleID)
+                            }
+                        }
+                        .frame(maxWidth: 300)
+                        Spacer()
+                    }
+                    Text("“在终端中打开”将使用所选终端打开对应目录。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(6)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+
             GroupBox {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle("“在访达中显示”时使用文件管理器", isOn: $revealEnabled)
@@ -200,7 +229,7 @@ private struct OpenCommandSettingsView: View {
                 .padding(6)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 16)
+            .padding(.top, 6)
 
             Text("配置外部命令后，右键目录时可通过“用命令打开”执行。命令以该目录为工作目录，例如 code .")
                 .font(.callout)
@@ -257,7 +286,22 @@ private struct OpenCommandSettingsView: View {
         return "只影响其他应用中的“在访达中显示”，不影响访达本身。已运行的应用需重启后生效。"
     }
 
+    private var defaultTerminalBinding: Binding<String> {
+        Binding(
+            get: {
+                TerminalApp.resolvePreferred(
+                    bundleID: settings.defaultTerminalBundleID,
+                    installed: installedTerminals
+                )?.bundleID ?? settings.defaultTerminalBundleID
+            },
+            set: { newValue in
+                settings.defaultTerminalBundleID = newValue
+            }
+        )
+    }
+
     private func refreshRevealState() {
+        installedTerminals = TerminalApp.installedApps()
         revealEnabled = FileRevealIntegration.isEnabled
         currentViewerName = FileRevealIntegration.currentViewerName
     }

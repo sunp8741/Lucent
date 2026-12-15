@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DetailView: View {
     @Environment(AppState.self) private var app
+    @State private var showTransfers = false
 
     private var directory: URL {
         app.browser.activeDirectory
@@ -33,8 +34,8 @@ struct DetailView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 Divider()
-                PathBar(url: directory) { url in
-                    app.browser.navigate(to: url)
+                PathBar(url: directory, editRequestToken: app.pathBarEditRequestToken) { url in
+                    app.navigateToFolder(url)
                 }
                 Divider()
                 StatusBarView()
@@ -42,6 +43,25 @@ struct DetailView: View {
         }
         .toolbar { toolbarContent }
         .navigationTitle(windowTitle)
+    }
+
+    @ViewBuilder
+    private var transferProgressIcon: some View {
+        let manager = app.transferManager
+        if manager.hasActiveTasks {
+            ZStack {
+                Circle()
+                    .stroke(Color.secondary.opacity(0.28), lineWidth: 2)
+                Circle()
+                    .trim(from: 0, to: max(0.05, manager.aggregateProgress))
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 15, height: 15)
+        } else {
+            Image(systemName: "checkmark.circle")
+                .foregroundStyle(.secondary)
+        }
     }
 
     @ToolbarContentBuilder
@@ -69,7 +89,9 @@ struct DetailView: View {
             ViewModeMenu()
         }
 
-        ToolbarSpacer(.fixed)
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.fixed)
+        }
 
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
@@ -112,9 +134,23 @@ struct DetailView: View {
                 Image(systemName: "arrow.clockwise")
             }
             .help("刷新")
+
+            if app.transferManager.hasTasks {
+                Button {
+                    showTransfers.toggle()
+                } label: {
+                    transferProgressIcon
+                }
+                .help("查看文件传输进度")
+                .popover(isPresented: $showTransfers, arrowEdge: .bottom) {
+                    TransferProgressPopover(transferManager: app.transferManager)
+                }
+            }
         }
 
-        ToolbarSpacer(.fixed)
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.fixed)
+        }
 
         ToolbarItemGroup(placement: .primaryAction) {
             MoreActionsMenu()

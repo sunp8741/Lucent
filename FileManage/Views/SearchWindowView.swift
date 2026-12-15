@@ -339,8 +339,8 @@ struct SearchWindowView: View {
             Button("在访达中显示") {
                 appState.actions.revealInFinder(first.fileEntry)
             }
-            Button("拷贝路径") {
-                appState.actions.copyPath(first.fileEntry)
+            Button(targets.count > 1 ? "拷贝路径（\(targets.count) 项）" : "拷贝路径") {
+                appState.actions.copyPaths(targets.map(\.fileEntry))
             }
             if first.isDirectory && !first.isPackage {
                 Button("在终端中打开") {
@@ -350,12 +350,13 @@ struct SearchWindowView: View {
 
             Divider()
 
-            Button("移到废纸篓") {
-                for target in targets {
-                    appState.actions.moveToTrash(target.fileEntry, in: appState.browser)
-                }
+            Button(targets.count > 1 ? "移到废纸篓（\(targets.count) 项）" : "移到废纸篓", role: .destructive) {
+                appState.actions.moveToTrash(targets.map(\.fileEntry), in: appState.browser)
                 selection.subtract(targets.map(\.url))
                 session.searchNow()
+            }
+            Button(targets.count > 1 ? "立即删除（\(targets.count) 项）…" : "立即删除…", role: .destructive) {
+                appState.requestPermanentDelete(targets.map(\.fileEntry), in: appState.browser)
             }
         }
     }
