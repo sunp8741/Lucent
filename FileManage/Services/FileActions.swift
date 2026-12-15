@@ -251,7 +251,7 @@ final class FileActions {
     }
 
     func openInTerminal(_ entry: FileEntry) {
-        openInTerminal(directory: entry.isDirectory ? entry.url : entry.url.deletingLastPathComponent())
+        openInTerminal(directory: entry.isBrowsableDirectory ? entry.url : entry.url.deletingLastPathComponent())
     }
 
     func openInTerminal(directory: URL) {
@@ -370,6 +370,21 @@ final class FileActions {
         duplicate([entry], in: targetBrowser)
     }
 
+    /// 在后台线程执行异步操作，并把父 Task 的取消信号可靠桥接到 detached Task。
+    private static func runDetachedCancellable<T: Sendable>(
+        priority: TaskPriority = .userInitiated,
+        operation: @escaping @Sendable () async -> T
+    ) async -> T {
+        let detached = Task.detached(priority: priority) {
+            await operation()
+        }
+        return await withTaskCancellationHandler {
+            await detached.value
+        } onCancel: {
+            detached.cancel()
+        }
+    }
+
     /// 批量复制副本：全部成功项记为一条撤销记录，一次 ⌘Z 将整批副本丢入废纸篓。
     func duplicate(_ entries: [FileEntry], in targetBrowser: BrowserModel? = nil) {
         guard !entries.isEmpty else { return }
@@ -386,25 +401,27 @@ final class FileActions {
 
         let work = Task { [weak self] in
             let grouped = Dictionary(grouping: sources) { $0.standardizedFileURL.deletingLastPathComponent() }
-            let totals = await Task.detached(priority: .userInitiated) {
-                FileTransferEngine.estimateTotals(for: sources)
-            }.value
-            manager.updateProgress(id: taskID, totalItems: totals.items, totalBytes: totals.bytes)
+            let groupEntries = Array(grouped)
+            let groupTotalsList = await Self.runDetachedCancellable {
+                groupEntries.map { (_, dirSources) in
+                    FileTransferEngine.estimateTotals(for: dirSources)
+                }
+            }
+            let totalItems = groupTotalsList.reduce(0) { $0 + $1.items }
+            let totalBytes = groupTotalsList.reduce(Int64(0)) { $0 + $1.bytes }
+            manager.updateProgress(id: taskID, totalItems: totalItems, totalBytes: totalBytes)
 
             var created: [URL] = []
             var failures: [String] = []
             var completedItemsOffset = 0
             var completedBytesOffset: Int64 = 0
 
-            for (directory, dirSources) in grouped {
+            for ((directory, dirSources), groupTotals) in zip(groupEntries, groupTotalsList) {
                 if Task.isCancelled { break }
-                let groupTotals = await Task.detached(priority: .userInitiated) {
-                    FileTransferEngine.estimateTotals(for: dirSources)
-                }.value
                 let baseItems = completedItemsOffset
                 let baseBytes = completedBytesOffset
 
-                let outcome = await Task.detached(priority: .userInitiated) {
+                let outcome = await Self.runDetachedCancellable {
                     await FileTransferEngine.execute(
                         sources: dirSources,
                         into: directory,
@@ -422,7 +439,7 @@ final class FileActions {
                         },
                         resolveConflict: { _ in FileConflictDecision(resolution: .keepBoth, applyToAll: true) }
                     )
-                }.value
+                }
 
                 created.append(contentsOf: outcome.createdURLs)
                 failures.append(contentsOf: outcome.failures)
@@ -485,6 +502,7 @@ final class FileActions {
             mode: .copy,
             autoRenameOnSameSource: allowSameDirectory,
             browser: browserToRefresh,
+            sourceBrowser: nil,
             clearsCutState: false
         )
     }
@@ -494,6 +512,7 @@ final class FileActions {
         _ urls: [URL],
         into directory: URL,
         in targetBrowser: BrowserModel? = nil,
+        sourceBrowser: BrowserModel? = nil,
         clearsCutState: Bool = false
     ) {
         guard !urls.isEmpty else { return }
@@ -510,6 +529,7 @@ final class FileActions {
             mode: .move,
             autoRenameOnSameSource: false,
             browser: browserToRefresh,
+            sourceBrowser: sourceBrowser,
             clearsCutState: clearsCutState
         )
     }
@@ -522,6 +542,7 @@ final class FileActions {
         mode: FileTransferEngine.TransferMode,
         autoRenameOnSameSource: Bool,
         browser: BrowserModel,
+        sourceBrowser: BrowserModel?,
         clearsCutState: Bool
     ) {
         let manager = transferManager
@@ -535,7 +556,7 @@ final class FileActions {
         let sourceParents = Set(sources.map { $0.standardizedFileURL.deletingLastPathComponent() })
 
         let work = Task { [weak self] in
-            let outcome = await Task.detached(priority: .userInitiated) {
+            let outcome = await Self.runDetachedCancellable {
                 await FileTransferEngine.execute(
                     sources: sources,
                     into: destinationDirectory,
@@ -557,7 +578,7 @@ final class FileActions {
                         await manager.conflictResolver.resolve(info, taskID: taskID)
                     }
                 )
-            }.value
+            }
 
             guard let self else { return }
             let didCancel = outcome.cancelled || Task.isCancelled
@@ -578,6 +599,9 @@ final class FileActions {
             if mode == .move {
                 for parent in sourceParents where !parent.hasSameFileLocation(as: destinationDirectory) {
                     browser.refreshDirectory(parent)
+                    if let sourceBrowser, sourceBrowser !== browser {
+                        sourceBrowser.refreshDirectory(parent)
+                    }
                 }
                 if clearsCutState && !didCancel {
                     FileClipboard.clearCutState()
@@ -587,7 +611,12 @@ final class FileActions {
                     let pairs = outcome.movedPairs
                     let affectedDirs = Array(sourceParents.union([destinationDirectory]))
                     self.undoHistory.push("移动") { [weak self] in
-                        self?.undoMove(pairs, affectedDirectories: affectedDirs, browser: browser)
+                        self?.undoMove(
+                            pairs,
+                            affectedDirectories: affectedDirs,
+                            browser: browser,
+                            sourceBrowser: sourceBrowser
+                        )
                     }
                 }
             } else {
@@ -750,9 +779,9 @@ final class FileActions {
                     completedItems: index,
                     currentItemName: url.lastPathComponent
                 )
-                let result = await Task.detached(priority: .userInitiated) {
+                let result = await Self.runDetachedCancellable {
                     Result { try FileManager.default.removeItem(at: url) }
-                }.value
+                }
                 if case .failure(let error) = result {
                     failures.append("“\(url.lastPathComponent)”：\(error.localizedDescription)")
                 }
@@ -961,7 +990,8 @@ final class FileActions {
     private func undoMove(
         _ pairs: [FileTransferEngine.MovedPair],
         affectedDirectories: [URL],
-        browser: BrowserModel
+        browser: BrowserModel,
+        sourceBrowser: BrowserModel? = nil
     ) {
         Task { [weak self] in
             let failures = await Task.detached(priority: .userInitiated) {
@@ -994,6 +1024,9 @@ final class FileActions {
             guard let self else { return }
             for directory in affectedDirectories {
                 browser.refreshDirectory(directory)
+                if let sourceBrowser, sourceBrowser !== browser {
+                    sourceBrowser.refreshDirectory(directory)
+                }
             }
             if !failures.isEmpty {
                 self.presentError("无法完全撤销移动：\(failures.joined(separator: "、"))")

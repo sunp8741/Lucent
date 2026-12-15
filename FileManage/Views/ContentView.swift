@@ -35,6 +35,7 @@ struct ContentView: View {
             FileConflictSheet(conflict: pending.info) { decision in
                 app.transferManager.conflictResolver.respond(decision, for: pending.id)
             }
+            .id(pending.id)
         }
         .sheet(isPresented: $app.isGoToFolderPresented) {
             GoToFolderSheet(

@@ -18,6 +18,7 @@ enum Phase1FoundationTests {
         testPathInputResolverRelativeAndCompletions()
         testAppSettingsPhase1()
         testTerminalAppResolution()
+        await testReviewRegressionFixes()
         print("Phase1FoundationTests passed!")
     }
 
@@ -578,5 +579,77 @@ enum Phase1FoundationTests {
                "Missing preferred terminal should fall back to Apple Terminal")
         assert(TerminalApp.resolvePreferred(bundleID: "", installed: [installed[1]])?.bundleID == "com.googlecode.iterm2",
                "Without Apple Terminal, should fall back to first installed")
+    }
+
+    // MARK: - Review regressions
+
+    @MainActor
+    private static func testReviewRegressionFixes() async {
+        let fm = FileManager.default
+        let root = makeTempDir("review-regressions")
+        defer { try? fm.removeItem(at: root) }
+
+        // 1. Pre-cancelled taskID must NOT hang or enqueue a ghost conflict dialog.
+        let resolver = FileConflictResolver()
+        let preCancelledID = UUID()
+        resolver.cancel(taskID: preCancelledID)
+        let dummyA = root.appendingPathComponent("a.txt")
+        let dummyB = root.appendingPathComponent("b.txt")
+        fm.createFile(atPath: dummyA.path, contents: Data("a".utf8))
+        fm.createFile(atPath: dummyB.path, contents: Data("b".utf8))
+        let decision = await resolver.resolve(
+            FileConflictInfo.inspect(source: dummyA, destination: dummyB),
+            taskID: preCancelledID
+        )
+        assert(decision.resolution == .skip && decision.applyToAll,
+               "Pre-cancelled task must resolve immediately to skip")
+        assert(resolver.currentConflict == nil, "Pre-cancelled task must not enqueue conflict sheet")
+        resolver.clearCancelled(taskID: preCancelledID)
+
+        // 2. Same-volume move estimateTotals must be O(1) (1 item, 0 bytes) and not walk folder tree.
+        let bigDir = root.appendingPathComponent("bigDir", isDirectory: true)
+        let destDir = root.appendingPathComponent("destDir", isDirectory: true)
+        try! fm.createDirectory(at: bigDir, withIntermediateDirectories: true)
+        try! fm.createDirectory(at: destDir, withIntermediateDirectories: true)
+        for i in 0..<10 {
+            fm.createFile(atPath: bigDir.appendingPathComponent("f\(i).txt").path, contents: Data(repeating: 65, count: 1024))
+        }
+        let moveTotals = FileTransferEngine.estimateTotals(for: [bigDir], mode: .move, destinationDirectory: destDir)
+        assert(moveTotals.items == 1 && moveTotals.bytes == 0,
+               "Same-volume move should treat folder as 1 O(1) item, got \(moveTotals)")
+        let copyTotals = FileTransferEngine.estimateTotals(for: [bigDir], mode: .copy, destinationDirectory: destDir)
+        assert(copyTotals.items == 10 && copyTotals.bytes == 10 * 1024,
+               "Copy should still count all child files and bytes, got \(copyTotals)")
+
+        // 3. Cancelling FileTransferManager must actually propagate cancellation into FileActions detached task.
+        let srcFile = root.appendingPathComponent("cancel-me.bin")
+        let dstDir = root.appendingPathComponent("cancel-dst", isDirectory: true)
+        try! fm.createDirectory(at: dstDir, withIntermediateDirectories: true)
+        // Create conflict target so copyFiles suspends at conflictResolver, then cancel via manager.
+        let existingDst = dstDir.appendingPathComponent("cancel-me.bin")
+        fm.createFile(atPath: srcFile.path, contents: Data("new".utf8))
+        fm.createFile(atPath: existingDst.path, contents: Data("old".utf8))
+
+        let (settings, suite) = makeSettings()
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let browser = BrowserModel(settings: settings)
+        let transferManager = FileTransferManager()
+        let actions = FileActions(
+            browserProvider: { browser },
+            preview: PreviewManager(),
+            undoHistory: UndoHistory(),
+            transferManager: transferManager,
+            settings: settings
+        )
+        actions.copyFiles([srcFile], into: dstDir, in: browser)
+        await waitUntil { transferManager.conflictResolver.currentConflict != nil }
+        assert(transferManager.conflictResolver.currentConflict != nil, "Copy should pause on conflict")
+        let taskID = transferManager.tasks.first!.id
+        transferManager.cancel(id: taskID)
+        await waitUntil { !transferManager.hasActiveTasks }
+        assert(transferManager.conflictResolver.currentConflict == nil, "Cancelling task should clear conflict sheet")
+        assert(transferManager.tasks.first?.state == .cancelled, "Task should end in cancelled state")
+        let surviving = try! String(contentsOf: existingDst, encoding: .utf8)
+        assert(surviving == "old", "Cancelled copy must not overwrite existing destination")
     }
 }

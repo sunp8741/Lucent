@@ -149,10 +149,11 @@ struct FileManageCommands: Commands {
             .keyboardShortcut("v")
 
             Button("将项目移动到此处") {
+                guard !isEditingText() else { return }
                 actions?.moveClipboardHere()
             }
             .keyboardShortcut("v", modifiers: [.command, .option])
-            .disabled(!(actions?.canPaste ?? false) && !isEditingText())
+            .disabled(!(actions?.canPaste ?? false))
 
             Divider()
 
@@ -168,12 +169,11 @@ struct FileManageCommands: Commands {
             Button("撤销") {
                 if let textView = NSApp.keyWindow?.firstResponder as? NSTextView {
                     textView.undoManager?.undo()
-                } else {
+                } else if actions?.canUndo == true {
                     actions?.undoLastAction()
                 }
             }
             .keyboardShortcut("z")
-            .disabled(!(actions?.canUndo ?? false) && !isEditingText())
         }
 
         CommandGroup(after: .pasteboard) {

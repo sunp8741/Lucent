@@ -132,7 +132,7 @@ struct FileContextMenu: View {
 
         let urls = targets.map(\.url)
         if move {
-            app.actions.moveFiles(urls, into: destinationDirectory, in: targetBrowser)
+            app.actions.moveFiles(urls, into: destinationDirectory, in: targetBrowser, sourceBrowser: browser)
         } else {
             app.actions.copyFiles(urls, into: destinationDirectory, in: targetBrowser, allowSameDirectory: true)
         }

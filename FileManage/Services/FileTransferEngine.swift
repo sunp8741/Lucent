@@ -111,7 +111,11 @@ enum FileTransferEngine {
 
     // MARK: - Totals scan
 
-    static func estimateTotals(for urls: [URL]) -> (items: Int, bytes: Int64) {
+    static func estimateTotals(
+        for urls: [URL],
+        mode: TransferMode = .copy,
+        destinationDirectory: URL? = nil
+    ) -> (items: Int, bytes: Int64) {
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
         var totalItems = 0
@@ -120,6 +124,15 @@ enum FileTransferEngine {
         for rawURL in urls {
             if Task.isCancelled { break }
             let url = rawURL.standardizedFileURL
+
+            // 同卷移动走 O(1) 原子 rename，避免递归遍历大目录（如 node_modules）拖慢操作。
+            if mode == .move,
+               let destinationDirectory,
+               isSameVolume(url, destinationDirectory) {
+                totalItems += 1
+                continue
+            }
+
             let values = try? url.resourceValues(forKeys: Set(keys))
             let isSymlink = values?.isSymbolicLink ?? false
             let isDir = (values?.isDirectory ?? false) && !isSymlink
@@ -170,7 +183,7 @@ enum FileTransferEngine {
         resolveConflict: @escaping @Sendable (FileConflictInfo) async -> FileConflictDecision
     ) async -> TransferOutcome {
         let destDir = destinationDirectory.standardizedFileURL
-        let totals = estimateTotals(for: sources)
+        let totals = estimateTotals(for: sources, mode: mode, destinationDirectory: destDir)
         var state = ExecutionState(
             totalItems: totals.items,
             totalBytes: totals.bytes,
@@ -306,7 +319,7 @@ enum FileTransferEngine {
                 switch resolution {
                 case .skip:
                     outcome.skippedCount += 1
-                    advanceSkippedTotals(for: source, state: &state)
+                    advanceSkippedTotals(for: source, mode: mode, destinationDirectory: destination.deletingLastPathComponent(), state: &state)
                     state.emit(currentItemName: name, force: true)
                     return outcome
                 case .keepBoth:
@@ -316,7 +329,7 @@ enum FileTransferEngine {
                 case .merge:
                     guard info.canMerge else {
                         outcome.skippedCount += 1
-                        advanceSkippedTotals(for: source, state: &state)
+                        advanceSkippedTotals(for: source, mode: mode, destinationDirectory: destination.deletingLastPathComponent(), state: &state)
                         return outcome
                     }
                     return try await mergeDirectory(
@@ -334,7 +347,7 @@ enum FileTransferEngine {
         case .move:
             if isSameVolume(source, finalDestination) {
                 try moveSameVolume(source: source, destination: finalDestination, replaceExisting: shouldReplaceExisting)
-                advanceSkippedTotals(for: finalDestination, state: &state)
+                state.completedItems += 1
                 outcome.movedPairs.append(MovedPair(source: source, destination: finalDestination))
                 outcome.createdURLs.append(finalDestination)
             } else {
@@ -377,21 +390,27 @@ enum FileTransferEngine {
         for child in children {
             try Task.checkCancellation()
             let targetChild = destination.appendingPathComponent(child.lastPathComponent)
-            let childOutcome = try await transferItem(
-                source: child,
-                destination: targetChild,
-                mode: mode,
-                autoRenameOnSameSource: false,
-                state: &state,
-                policy: &policy
-            )
-            outcome.createdURLs.append(contentsOf: childOutcome.createdURLs)
-            outcome.movedPairs.append(contentsOf: childOutcome.movedPairs)
-            outcome.skippedCount += childOutcome.skippedCount
-            outcome.failures.append(contentsOf: childOutcome.failures)
-            if childOutcome.cancelled {
-                outcome.cancelled = true
-                return outcome
+            do {
+                let childOutcome = try await transferItem(
+                    source: child,
+                    destination: targetChild,
+                    mode: mode,
+                    autoRenameOnSameSource: false,
+                    state: &state,
+                    policy: &policy
+                )
+                outcome.createdURLs.append(contentsOf: childOutcome.createdURLs)
+                outcome.movedPairs.append(contentsOf: childOutcome.movedPairs)
+                outcome.skippedCount += childOutcome.skippedCount
+                outcome.failures.append(contentsOf: childOutcome.failures)
+                if childOutcome.cancelled {
+                    outcome.cancelled = true
+                    return outcome
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                outcome.failures.append("“\(child.lastPathComponent)”：\(error.localizedDescription)")
             }
         }
 
@@ -412,7 +431,7 @@ enum FileTransferEngine {
             return
         }
 
-        if !isPlainDirectory(source) && !isPlainDirectory(destination) && !isSymlink(destination) {
+        if !isPlainDirectory(source) && !isPlainDirectory(destination) && !isSymlink(source) && !isSymlink(destination) {
             _ = try fm.replaceItemAt(destination, withItemAt: source)
             return
         }
@@ -444,7 +463,7 @@ enum FileTransferEngine {
             try Task.checkCancellation()
 
             if replaceExisting && (fm.fileExists(atPath: destination.path) || isSymlink(destination)) {
-                if !isPlainDirectory(staging) && !isPlainDirectory(destination) && !isSymlink(destination) {
+                if !isPlainDirectory(staging) && !isPlainDirectory(destination) && !isSymlink(staging) && !isSymlink(destination) {
                     _ = try fm.replaceItemAt(destination, withItemAt: staging)
                 } else {
                     let backup = destination.deletingLastPathComponent()
@@ -566,8 +585,13 @@ enum FileTransferEngine {
         state.emit(currentItemName: source.lastPathComponent)
     }
 
-    private static func advanceSkippedTotals(for url: URL, state: inout ExecutionState) {
-        let skipped = estimateTotals(for: [url])
+    private static func advanceSkippedTotals(
+        for url: URL,
+        mode: TransferMode,
+        destinationDirectory: URL,
+        state: inout ExecutionState
+    ) {
+        let skipped = estimateTotals(for: [url], mode: mode, destinationDirectory: destinationDirectory)
         state.completedItems += skipped.items
         state.completedBytes += skipped.bytes
     }

@@ -66,11 +66,11 @@ struct FileConflictSheet: View {
                 Button("保留两者") {
                     onDecide(FileConflictDecision(resolution: .keepBoth, applyToAll: applyToAll))
                 }
+                .keyboardShortcut(.defaultAction)
 
                 Button("替换", role: .destructive) {
                     onDecide(FileConflictDecision(resolution: .replace, applyToAll: applyToAll))
                 }
-                .keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)

@@ -12,6 +12,7 @@ struct IconGridView: View {
     @FocusState private var isFocused: Bool
     @State private var columnCount = 1
     @State private var typeAhead = TypeAheadController()
+    @State private var scrollTarget: URL?
 
     private let spacing: CGFloat = 12
     private var settings: AppSettings { app.settings }
@@ -83,6 +84,9 @@ struct IconGridView: View {
         .onKeyPress(.downArrow) {
             guard app.renamingContext == nil, !(NSApp.keyWindow?.firstResponder is NSTextView) else { return .ignored }
             return moveSelection(by: columnCount)
+        }
+        .onKeyPress(phases: .down) { press in
+            handleTypeAhead(press)
         }
     }
 
@@ -171,8 +175,12 @@ struct IconGridView: View {
                 .onDrop(of: FileItemInteractionModifier.dropTypes, isTargeted: nil) { providers in
                     acceptDrop(providers, into: directory, app: app, browser: browser)
                 }
-                .onKeyPress(phases: .down) { press in
-                    handleTypeAhead(press, proxy: proxy)
+                .onChange(of: scrollTarget) { _, target in
+                    guard let target else { return }
+                    withAnimation(.snappy(duration: 0.15)) {
+                        proxy.scrollTo(target, anchor: .center)
+                    }
+                    scrollTarget = nil
                 }
                 .task(id: browser.activeColumn?.scrollRequest) {
                     guard let request = browser.activeColumn?.scrollRequest else { return }
@@ -236,7 +244,7 @@ struct IconGridView: View {
         return .handled
     }
 
-    private func handleTypeAhead(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
+    private func handleTypeAhead(_ press: KeyPress) -> KeyPress.Result {
         guard app.renamingContext == nil,
               let chars = TypeAheadController.extractCharacter(from: press),
               let columnID = browser.activeColumn?.id
@@ -252,9 +260,7 @@ struct IconGridView: View {
         }
 
         browser.updateSelection([matched.url], in: columnID)
-        withAnimation(.snappy(duration: 0.15)) {
-            proxy.scrollTo(matched.url, anchor: .center)
-        }
+        scrollTarget = matched.url
         return .handled
     }
 

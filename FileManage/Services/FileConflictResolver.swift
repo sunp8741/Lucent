@@ -96,6 +96,7 @@ final class FileConflictResolver {
     }
 
     private(set) var queue: [PendingConflict] = []
+    @ObservationIgnored private var cancelledTaskIDs: Set<UUID> = []
 
     var currentConflict: PendingConflict? {
         queue.first
@@ -105,11 +106,28 @@ final class FileConflictResolver {
     @ObservationIgnored var decisionHandler: ((FileConflictInfo) async -> FileConflictDecision)?
 
     func resolve(_ info: FileConflictInfo, taskID: UUID? = nil) async -> FileConflictDecision {
+        if Task.isCancelled {
+            return FileConflictDecision(resolution: .skip, applyToAll: true)
+        }
+        if let taskID, cancelledTaskIDs.contains(taskID) {
+            return FileConflictDecision(resolution: .skip, applyToAll: true)
+        }
         if let decisionHandler {
             return await decisionHandler(info)
         }
-        return await withCheckedContinuation { continuation in
-            queue.append(PendingConflict(taskID: taskID, info: info, continuation: continuation))
+        let conflictID = info.id
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled || (taskID.map { cancelledTaskIDs.contains($0) } ?? false) {
+                    continuation.resume(returning: FileConflictDecision(resolution: .skip, applyToAll: true))
+                    return
+                }
+                queue.append(PendingConflict(taskID: taskID, info: info, continuation: continuation))
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancel(conflictID: conflictID)
+            }
         }
     }
 
@@ -119,7 +137,14 @@ final class FileConflictResolver {
         pending.continuation.resume(returning: decision)
     }
 
+    func cancel(conflictID: UUID) {
+        guard let index = queue.firstIndex(where: { $0.id == conflictID }) else { return }
+        let pending = queue.remove(at: index)
+        pending.continuation.resume(returning: FileConflictDecision(resolution: .skip, applyToAll: true))
+    }
+
     func cancel(taskID: UUID) {
+        cancelledTaskIDs.insert(taskID)
         var remaining: [PendingConflict] = []
         var cancelled: [PendingConflict] = []
         for pending in queue {
@@ -133,6 +158,10 @@ final class FileConflictResolver {
         for pending in cancelled {
             pending.continuation.resume(returning: FileConflictDecision(resolution: .skip, applyToAll: true))
         }
+    }
+
+    func clearCancelled(taskID: UUID) {
+        cancelledTaskIDs.remove(taskID)
     }
 
     func cancelAll() {

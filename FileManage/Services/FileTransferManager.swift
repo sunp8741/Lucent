@@ -142,6 +142,7 @@ final class FileTransferManager {
     }
 
     func finish(id: UUID, state: State, errorMessage: String? = nil) {
+        conflictResolver.clearCancelled(taskID: id)
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         if tasks[index].state == .cancelled && state != .cancelled {
             return
