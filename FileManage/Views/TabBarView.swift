@@ -1,61 +1,48 @@
 import SwiftUI
 
-/// macOS Finder 风格的紧凑分段标签栏。
-/// 常驻在右侧浏览区域顶部，提供标签切换、关闭（末位保护）以及「+」新建操作。
+/// 紧凑的 Finder 风格标签栏：
+/// 仅在多标签页（或用户在设置中开启「始终显示标签栏」）时展示，避免单标签浪费垂直空间。
 struct TabBarView: View {
     @Environment(AppState.self) private var app
 
+    private var isVisible: Bool {
+        app.tabManager.tabs.count > 1 || app.settings.alwaysShowTabBar
+    }
+
     var body: some View {
-        HStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(app.tabManager.tabs) { tab in
-                        TabButton(tab: tab, isActive: tab.id == app.tabManager.activeTabID)
+        if isVisible {
+            HStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(app.tabManager.tabs) { tab in
+                            TabButton(tab: tab, isActive: tab.id == app.tabManager.activeTabID)
+                        }
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-            }
 
-            // 新建标签按钮
-            Button {
-                app.createNewTab()
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("新建标签页 (⌘T)")
-            .padding(.trailing, 8)
+                Divider()
+                    .frame(height: 16)
 
-            Spacer()
-
-            // 针对当前标签页开启或关闭双栏
-            let currentTab = app.tabManager.activeTab
-            Button {
-                currentTab.toggleDualPane()
-            } label: {
-                Image(systemName: currentTab.isDualPane ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(currentTab.isDualPane ? Color.accentColor : Color.secondary)
-                    .frame(width: 26, height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(currentTab.isDualPane ? Color.accentColor.opacity(0.12) : Color.clear)
-                    )
-                    .contentShape(Rectangle())
+                Button {
+                    app.createNewTab()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("新建标签页 (⌘T)")
+                .padding(.horizontal, 4)
             }
-            .buttonStyle(.plain)
-            .help(currentTab.isDualPane ? "关闭双栏模式 (⌥⌘D)" : "开启双栏模式 (⌥⌘D)")
-            .padding(.trailing, 8)
-        }
-        .frame(height: 34)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .overlay(alignment: .bottom) {
-            Divider()
+            .frame(height: 30)
+            .background(.bar)
+            .overlay(alignment: .bottom) {
+                Divider()
+            }
         }
     }
 }
@@ -73,14 +60,14 @@ private struct TabButton: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             Image(systemName: tab.iconName)
                 .font(.system(size: 11))
                 .foregroundStyle(isActive ? Color.accentColor : .secondary)
 
             Text(tab.title)
                 .font(.system(size: 12, weight: isActive ? .medium : .regular))
-                .foregroundStyle(isActive ? Color.appText : Color.secondary)
+                .foregroundStyle(isActive ? .primary : .secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -90,12 +77,12 @@ private struct TabButton: View {
                     app.tabManager.closeTab(id: tab.id)
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(isCloseHovering ? Color.appText : Color.secondary.opacity(0.8))
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(isCloseHovering ? .primary : .secondary)
                         .frame(width: 14, height: 14)
                         .background(
                             Circle()
-                                .fill(isCloseHovering ? Color.secondary.opacity(0.2) : Color.clear)
+                                .fill(isCloseHovering ? Color.primary.opacity(0.12) : Color.clear)
                         )
                 }
                 .buttonStyle(.plain)
@@ -104,23 +91,19 @@ private struct TabButton: View {
                 .accessibilityLabel("关闭标签页")
                 .onHover { isCloseHovering = $0 }
                 .help("关闭标签页 (⌘W)")
-            } else {
-                // 单标签占位保持对齐
-                Spacer().frame(width: 14)
             }
         }
         .padding(.leading, 8)
-        .padding(.trailing, 6)
-        .frame(minWidth: 100, idealWidth: 140, maxWidth: 200)
-        .frame(height: 26)
+        .padding(.trailing, canClose ? 6 : 8)
+        .frame(minWidth: 96, idealWidth: 148, maxWidth: 210)
+        .frame(height: 23)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(backgroundColor)
-                .shadow(color: isActive ? Color.black.opacity(0.08) : .clear, radius: 1, y: 0.5)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(borderColor, lineWidth: 1)
+                .strokeBorder(borderColor, lineWidth: 0.75)
         )
         .contentShape(Rectangle())
         .onTapGesture {
@@ -159,17 +142,15 @@ private struct TabButton: View {
         if isActive {
             return Color(nsColor: .controlBackgroundColor)
         } else if isHovering {
-            return Color(nsColor: .controlBackgroundColor).opacity(0.4)
+            return Color.primary.opacity(0.05)
         } else {
-            return Color(nsColor: .controlBackgroundColor).opacity(0.15)
+            return Color.clear
         }
     }
 
     private var borderColor: Color {
         if isActive {
-            return Color(nsColor: .separatorColor).opacity(0.8)
-        } else if isHovering {
-            return Color(nsColor: .separatorColor).opacity(0.4)
+            return Color(nsColor: .separatorColor).opacity(0.55)
         } else {
             return Color.clear
         }

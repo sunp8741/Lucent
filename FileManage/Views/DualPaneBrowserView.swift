@@ -2,13 +2,13 @@ import AppKit
 import SwiftUI
 
 /// 双栏浏览容器视图：左右并排两个独立的文件浏览器，
-/// 支持拖拽分割线调宽、点击切换焦点与高亮、以及跨栏拖拽/复制。
+/// 采用原生贴边分割设计，每栏自带紧凑可编辑路径栏与极简焦点指示条。
 struct DualPaneBrowserView: View {
     @Environment(AppState.self) private var app
     let tab: TabItem
 
-    private let dividerHitWidth: CGFloat = 10
-    private let minPaneWidth: CGFloat = 200
+    private let dividerHitWidth: CGFloat = 7
+    private let minPaneWidth: CGFloat = 220
 
     var body: some View {
         GeometryReader { geometry in
@@ -18,7 +18,6 @@ struct DualPaneBrowserView: View {
             let rightWidth = usableWidth - leftWidth
 
             HStack(spacing: 0) {
-                // 左栏
                 PaneView(
                     browser: tab.leftBrowser,
                     tab: tab,
@@ -27,7 +26,6 @@ struct DualPaneBrowserView: View {
                 )
                 .frame(width: leftWidth)
 
-                // 中间可拖拽分割线
                 SplitDividerView(
                     usableWidth: usableWidth,
                     minPaneWidth: minPaneWidth,
@@ -38,7 +36,6 @@ struct DualPaneBrowserView: View {
                 )
                 .frame(width: dividerHitWidth)
 
-                // 右栏
                 PaneView(
                     browser: tab.rightBrowser,
                     tab: tab,
@@ -54,14 +51,22 @@ struct DualPaneBrowserView: View {
 // MARK: - PaneView
 
 private struct PaneView: View {
+    @Environment(AppState.self) private var app
+
     let browser: BrowserModel
     let tab: TabItem
     let pane: TabItem.Pane
     let isFocused: Bool
 
+    private var currentDirectory: URL {
+        browser.activeDirectory
+            ?? browser.rootURL
+            ?? FileManager.default.homeDirectoryForCurrentUser
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            paneBanner
+            paneHeader
             Divider()
 
             if browser.columns.isEmpty {
@@ -79,75 +84,71 @@ private struct PaneView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .controlBackgroundColor))
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(
-                    isFocused ? Color.accentColor : Color(nsColor: .separatorColor).opacity(0.35),
-                    lineWidth: isFocused ? 1.5 : 1
-                )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .padding(3)
         .contentShape(Rectangle())
-        .onTapGesture {
-            makeActive()
-        }
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                makeActive()
+            }
+        )
     }
 
-    private var paneBanner: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(isFocused ? Color.accentColor : Color.secondary.opacity(0.4))
-                .frame(width: 7, height: 7)
+    private var paneHeader: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(isFocused ? Color.accentColor : Color.clear)
+                .frame(height: 2)
 
-            Text(pane == .left ? "左栏" : "右栏")
-                .font(.caption.weight(isFocused ? .bold : .medium))
-                .foregroundStyle(isFocused ? Color.appText : Color.secondary)
-
-            if let dir = browser.activeDirectory ?? browser.rootURL {
-                Text("·")
-                    .foregroundStyle(.tertiary)
-                Text(FileManager.default.displayName(atPath: dir.path))
-                    .font(.caption)
-                    .foregroundStyle(isFocused ? Color.appText : Color.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-
-            Spacer(minLength: 4)
-
-            if let dir = browser.activeDirectory ?? browser.rootURL, dir.path != "/" {
-                Button {
+            HStack(spacing: 4) {
+                PathBar(
+                    url: currentDirectory,
+                    editRequestToken: isFocused ? app.pathBarEditRequestToken : 0,
+                    compact: true
+                ) { url in
                     makeActive()
-                    browser.goToParentDirectory()
+                    browser.navigate(to: url)
+                    app.settings.recordRecentPath(url.standardizedFileURL.path)
+                }
+
+                if currentDirectory.path != "/" {
+                    Button {
+                        makeActive()
+                        browser.goToParentDirectory()
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("返回上级目录 (⌘↑)")
+                }
+
+                Menu {
+                    ForEach(availableViewModes(isDualPane: true), id: \.self) { mode in
+                        Button {
+                            makeActive()
+                            browser.setViewMode(mode)
+                        } label: {
+                            Label(mode.title, systemImage: mode.symbolName)
+                        }
+                    }
                 } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 10, weight: .semibold))
+                    Image(systemName: browser.viewMode.symbolName)
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 20, height: 20)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help("返回上级目录 (⌘↑)")
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("切换此栏视图")
             }
-
-            if isFocused {
-                Text("活动")
-                    .font(.system(size: 10, weight: .semibold))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.accentColor.opacity(0.15))
-                    .foregroundStyle(Color.accentColor)
-                    .clipShape(Capsule())
-            }
+            .padding(.horizontal, 6)
+            .frame(height: 26)
+            .opacity(isFocused ? 1.0 : 0.72)
         }
-        .padding(.horizontal, 10)
-        .frame(height: 26)
-        .background(isFocused ? Color.accentColor.opacity(0.06) : Color(nsColor: .windowBackgroundColor).opacity(0.6))
-        .contentShape(Rectangle())
-        .onTapGesture {
-            makeActive()
-        }
+        .background(isFocused ? Color(nsColor: .windowBackgroundColor).opacity(0.65) : Color(nsColor: .windowBackgroundColor).opacity(0.35))
     }
 
     private func makeActive() {
@@ -175,11 +176,11 @@ private struct SplitDividerView: View {
     var body: some View {
         ZStack {
             Rectangle()
-                .fill(Color.white.opacity(0.001))
+                .fill(Color.clear)
                 .contentShape(Rectangle())
 
             Rectangle()
-                .fill(isHovering ? Color.accentColor : Color(nsColor: .separatorColor).opacity(0.7))
+                .fill(isHovering ? Color.accentColor : Color(nsColor: .separatorColor).opacity(0.65))
                 .frame(width: isHovering ? 2 : 1)
         }
         .frame(maxHeight: .infinity)

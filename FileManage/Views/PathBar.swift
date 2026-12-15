@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// 底部路径面包屑：逐级可点击，导航到任一上级目录。
+/// 路径面包屑：逐级可点击，点击右侧空白处切换为可编辑地址栏。
+/// `compact` 为 true 时用于双栏顶部嵌入（无自带底色与外边距）。
 struct PathBar: View {
     let url: URL
     var editRequestToken: Int = 0
+    var compact: Bool = false
     let onNavigate: (URL) -> Void
 
     @State private var isEditing = false
@@ -52,14 +54,18 @@ struct PathBar: View {
                     .onChange(of: isFieldFocused) { _, focused in
                         if !focused { cancelEditing() }
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, compact ? 4 : 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 breadcrumbScroll
             }
         }
-        .frame(height: 26)
-        .background(.bar)
+        .frame(height: compact ? 24 : 26)
+        .background {
+            if !compact {
+                Rectangle().fill(.bar)
+            }
+        }
         .onChange(of: url) { _, _ in cancelEditing() }
         .onChange(of: editRequestToken) { _, _ in beginEditing() }
     }
@@ -105,7 +111,7 @@ struct PathBar: View {
                             .contentShape(Rectangle())
                             .onTapGesture { beginEditing() }
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, compact ? 2 : 10)
                     .frame(minWidth: geo.size.width, alignment: .leading)
                 }
                 .onAppear {

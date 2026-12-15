@@ -79,29 +79,32 @@ struct FileListView: View {
 
     // MARK: - Header
 
+    private let columnHandleWidth: CGFloat = 7
+    private let horizontalInset: CGFloat = 10
+
     private var header: some View {
         HStack(spacing: 0) {
-            sortHeader(.name, title: "名称")
+            sortHeader(.name, title: "名称", alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             resizeHandle(width: $dateWidth)
-            sortHeader(.modificationDate, title: "修改日期")
+            sortHeader(.modificationDate, title: "修改日期", alignment: .leading)
                 .frame(width: dateWidth, alignment: .leading)
 
             resizeHandle(width: $sizeWidth)
-            sortHeader(.size, title: "大小")
-                .frame(width: sizeWidth, alignment: .leading)
+            sortHeader(.size, title: "大小", alignment: .trailing)
+                .frame(width: sizeWidth, alignment: .trailing)
 
             resizeHandle(width: $kindWidth)
-            sortHeader(.kind, title: "种类")
+            sortHeader(.kind, title: "种类", alignment: .leading)
                 .frame(width: kindWidth, alignment: .leading)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, horizontalInset)
         .frame(height: 26)
-        .background(.thinMaterial)
+        .background(.bar)
     }
 
-    private func sortHeader(_ key: FileSortKey, title: String) -> some View {
+    private func sortHeader(_ key: FileSortKey, title: String, alignment: Alignment) -> some View {
         Button {
             if browser.sortDescriptor.key == key {
                 browser.toggleSortDirection()
@@ -110,6 +113,9 @@ struct FileListView: View {
             }
         } label: {
             HStack(spacing: 4) {
+                if alignment == .trailing {
+                    Spacer(minLength: 0)
+                }
                 Text(title)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
@@ -117,9 +123,11 @@ struct FileListView: View {
                     Image(systemName: browser.sortDescriptor.ascending ? "chevron.up" : "chevron.down")
                         .font(.system(size: 8, weight: .bold))
                 }
-                Spacer(minLength: 0)
+                if alignment != .trailing {
+                    Spacer(minLength: 0)
+                }
             }
-            .foregroundStyle(browser.sortDescriptor.key == key ? Color.appText : Color.secondary)
+            .foregroundStyle(browser.sortDescriptor.key == key ? .primary : .secondary)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -201,8 +209,8 @@ struct FileListView: View {
 
     private var list: some View {
         List(selection: selectionBinding) {
-            ForEach(rows) { row in
-                rowView(row)
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                rowView(row, index: index)
             }
         }
         .listStyle(.plain)
@@ -267,7 +275,11 @@ struct FileListView: View {
     }
 
     @ViewBuilder
-    private func rowView(_ row: BrowserModel.VisibleRow) -> some View {
+    private func rowView(_ row: BrowserModel.VisibleRow, index: Int) -> some View {
+        let altBackground = (settings.showAlternatingRows && index.isMultiple(of: 2))
+            ? Color.primary.opacity(0.025)
+            : Color.clear
+
         switch row.content {
         case .loading:
             HStack(spacing: 6) {
@@ -278,13 +290,17 @@ struct FileListView: View {
                 Spacer(minLength: 0)
             }
             .padding(.leading, CGFloat(row.depth) * 16 + 15)
+            .listRowInsets(EdgeInsets(top: 1, leading: horizontalInset, bottom: 1, trailing: horizontalInset))
             .listRowSeparator(.hidden)
+            .listRowBackground(altBackground)
         case .entry(let entry):
             let isRenaming = app.isInlineRenaming(entry, in: browser)
             entryRow(entry, depth: row.depth, isRenaming: isRenaming)
                 .tag(entry.url)
                 .id(entry.url)
+                .listRowInsets(EdgeInsets(top: 1, leading: horizontalInset, bottom: 1, trailing: horizontalInset))
                 .listRowSeparator(.hidden)
+                .listRowBackground(altBackground)
                 .contextMenu {
                     FileContextMenu(
                         entry: entry,
@@ -343,14 +359,25 @@ struct FileListView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Text(listDateText(entry.modificationDate))
+            Spacer().frame(width: columnHandleWidth)
+            Text(listDateText(entry.modificationDate, style: settings.dateFormatStyle))
                 .foregroundStyle(Color.rowSecondaryText(emphasized: emphasized))
+                .monospacedDigit()
+                .lineLimit(1)
                 .frame(width: dateWidth, alignment: .leading)
+
+            Spacer().frame(width: columnHandleWidth)
             Text(listSizeText(for: entry))
                 .foregroundStyle(Color.rowSecondaryText(emphasized: emphasized))
-                .frame(width: sizeWidth, alignment: .leading)
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(width: sizeWidth, alignment: .trailing)
+
+            Spacer().frame(width: columnHandleWidth)
             Text(listKindText(for: entry))
                 .foregroundStyle(Color.rowSecondaryText(emphasized: emphasized))
+                .lineLimit(1)
+                .truncationMode(.tail)
                 .frame(width: kindWidth, alignment: .leading)
         }
         .font(.system(size: 12))

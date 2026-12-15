@@ -251,7 +251,7 @@ struct ContentView: View {
         result.openSelection = { actions.open(selectedEntries, in: browser) }
         result.previewSelection = { if let selection { actions.preview(selection) } }
         result.revealSelection = { if let selection { actions.revealInFinder(selection) } }
-        result.showInfo = { if let selection { actions.showInfo(selection) } }
+        result.showInfo = { app.toggleInspector() }
         result.beginRename = { if let selection { app.beginRenaming(selection, in: browser) } }
         result.duplicateSelection = { actions.duplicate(selectedEntries, in: browser) }
         result.moveSelectionToTrash = { actions.moveToTrash(selectedEntries, in: browser) }

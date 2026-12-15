@@ -18,8 +18,7 @@ struct FileManageApp: App {
         Settings {
             SettingsView()
                 .environment(AppSettings.shared)
-                .foregroundStyle(Color.appText)
-                .frame(width: 580, height: 470)
+                .frame(width: 680, height: 520)
         }
     }
 }
@@ -35,7 +34,6 @@ private struct WindowRootView: View {
             .environment(appState)
             .environment(appState.settings)
             .environment(appState.locations)
-            .foregroundStyle(Color.appText)
             .frame(minWidth: 820, minHeight: 520)
             .background(WindowReader { window in
                 guard let window else { return }

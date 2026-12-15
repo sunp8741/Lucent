@@ -12,16 +12,31 @@ func listKindText(for entry: FileEntry) -> String {
     return ext.isEmpty ? "文件" : ext.uppercased()
 }
 
-func listDateText(_ date: Date?, now: Date = .now) -> String {
+func listDateText(
+    _ date: Date?,
+    style: DateFormatStyle = .relative,
+    now: Date = .now
+) -> String {
     guard let date else { return "--" }
-    let calendar = Calendar.current
-    let time = date.formatted(.dateTime.hour().minute())
-    if calendar.isDate(date, inSameDayAs: now) { return "今天 \(time)" }
-    if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
-       calendar.isDate(date, inSameDayAs: yesterday) {
-        return "昨天 \(time)"
+    switch style {
+    case .relative:
+        let calendar = Calendar.current
+        let time = date.formatted(.dateTime.hour().minute())
+        if calendar.isDate(date, inSameDayAs: now) { return "今天 \(time)" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(date, inSameDayAs: yesterday) {
+            return "昨天 \(time)"
+        }
+        return date.formatted(.dateTime.year().month().day())
+    case .absolute:
+        return date.formatted(
+            .dateTime.year().month(.twoDigits).day(.twoDigits).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
+        )
     }
-    return date.formatted(.dateTime.year().month().day())
+}
+
+func formatByteCount(_ bytes: Int64) -> String {
+    ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
 }
 
 func iconCellSize(for size: IconSize) -> CGFloat {

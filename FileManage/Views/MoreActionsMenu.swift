@@ -49,15 +49,18 @@ struct MoreActionsMenu: View {
 
             Divider()
 
-            Button("显示简介") {
-                if let selection { app.actions.showInfo(selection) }
+            Button(app.settings.showInspector ? "隐藏简介" : "显示简介") {
+                app.toggleInspector()
             }
-            .disabled(selection == nil)
 
             Button(quickLookTitle) {
                 if let selection { app.actions.preview(selection) }
             }
             .disabled(selection == nil)
+
+            Button("刷新") {
+                browser.reloadAll()
+            }
 
             Divider()
 
@@ -80,6 +83,11 @@ struct MoreActionsMenu: View {
             Menu("查看显示选项") {
                 Toggle("显示隐藏文件", isOn: $settings.showHiddenFiles)
                 Toggle("显示文件扩展名", isOn: $settings.showFileExtensions)
+                Toggle("列表交替行底色", isOn: $settings.showAlternatingRows)
+                Divider()
+                Toggle("显示路径栏", isOn: $settings.showPathBar)
+                Toggle("显示状态栏", isOn: $settings.showStatusBar)
+                Toggle("显示检查器", isOn: $settings.showInspector)
             }
         } label: {
             Image(systemName: "ellipsis")

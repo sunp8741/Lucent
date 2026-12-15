@@ -15,34 +15,61 @@ struct DetailView: View {
         return FileManager.default.displayName(atPath: root.path)
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            TabBarView()
+    private var isDualPane: Bool {
+        app.tabManager.activeTab.isDualPane
+    }
 
-            ZStack(alignment: .bottom) {
-                if app.tabManager.activeTab.isDualPane {
-                    DualPaneBrowserView(tab: app.tabManager.activeTab)
-                } else {
-                    DirectoryContentView(browser: app.tabManager.activeTab.leftBrowser)
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                TabBarView()
+
+                ZStack(alignment: .bottom) {
+                    if isDualPane {
+                        DualPaneBrowserView(tab: app.tabManager.activeTab)
+                    } else {
+                        DirectoryContentView(browser: app.tabManager.activeTab.leftBrowser)
+                    }
+                    QuickActionBar()
+                        .animation(.snappy(duration: 0.2), value: app.browser.activeSelectionEntries.count)
                 }
-                QuickActionBar()
-                    .animation(.snappy(duration: 0.2), value: app.browser.activeSelection?.url)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                bottomBars
+            }
+
+            if app.settings.showInspector {
                 Divider()
-                PathBar(url: directory, editRequestToken: app.pathBarEditRequestToken) { url in
-                    app.navigateToFolder(url)
-                }
-                Divider()
-                StatusBarView()
+                InspectorPanelView()
+                    .transition(.move(edge: .trailing))
             }
         }
+        .animation(.snappy(duration: 0.18), value: app.settings.showInspector)
         .toolbar { toolbarContent }
         .navigationTitle(windowTitle)
+    }
+
+    @ViewBuilder
+    private var bottomBars: some View {
+        let showPath = app.settings.showPathBar && !isDualPane
+        let showStatus = app.settings.showStatusBar
+
+        if showPath || showStatus {
+            VStack(spacing: 0) {
+                if showPath {
+                    Divider()
+                    PathBar(url: directory, editRequestToken: app.pathBarEditRequestToken) { url in
+                        app.navigateToFolder(url)
+                    }
+                }
+                if showStatus {
+                    Divider()
+                    StatusBarView()
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -73,7 +100,7 @@ struct DetailView: View {
                 Image(systemName: "chevron.left")
             }
             .disabled(!app.browser.canGoBack)
-            .help("后退")
+            .help("后退 (⌘[)")
 
             Button {
                 app.browser.goForward()
@@ -81,10 +108,10 @@ struct DetailView: View {
                 Image(systemName: "chevron.right")
             }
             .disabled(!app.browser.canGoForward)
-            .help("前进")
+            .help("前进 (⌘])")
         }
 
-        // 视图切换单独成组，避免和普通操作图标挤在一起。
+        // 视图切换独立成组，简洁清晰。
         ToolbarItemGroup(placement: .primaryAction) {
             ViewModeMenu()
         }
@@ -95,13 +122,19 @@ struct DetailView: View {
 
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
+                app.tabManager.activeTab.toggleDualPane()
+            } label: {
+                Image(systemName: isDualPane ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
+            }
+            .help(isDualPane ? "关闭双栏模式 (⌥⌘D)" : "开启双栏模式 (⌥⌘D)")
+
+            Button {
                 SearchWindowManager.shared.show(for: app)
             } label: {
                 Image(systemName: "magnifyingglass")
             }
             .help("搜索 (⌘F)")
 
-            // 剪贴板中有文件时才出现，点击把文件粘贴到当前目录。
             if app.clipboard.hasCopiedFiles {
                 Button {
                     app.pasteIntoCurrentDirectory()
@@ -110,30 +143,6 @@ struct DetailView: View {
                 }
                 .help("粘贴到当前目录 (⌘V)")
             }
-
-            Button {
-                app.tabManager.activeTab.toggleDualPane()
-            } label: {
-                Image(systemName: app.tabManager.activeTab.isDualPane ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
-            }
-            .help(app.tabManager.activeTab.isDualPane ? "关闭双栏模式 (⌥⌘D)" : "开启双栏模式 (⌥⌘D)")
-
-            Button {
-                if let selection = app.browser.activeSelection {
-                    app.actions.preview(selection)
-                }
-            } label: {
-                Image(systemName: "eye")
-            }
-            .disabled(app.browser.activeSelection == nil)
-            .help("快速查看（空格）")
-
-            Button {
-                app.browser.reloadAll()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .help("刷新")
 
             if app.transferManager.hasTasks {
                 Button {
@@ -153,12 +162,19 @@ struct DetailView: View {
         }
 
         ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                app.toggleInspector()
+            } label: {
+                Image(systemName: app.settings.showInspector ? "info.circle.fill" : "info.circle")
+            }
+            .help(app.settings.showInspector ? "隐藏检查器 (⌘I)" : "显示检查器 (⌘I)")
+
             MoreActionsMenu()
 
             SettingsLink {
                 Image(systemName: "gearshape")
             }
-            .help("设置")
+            .help("设置 (⌘,)")
         }
     }
 }

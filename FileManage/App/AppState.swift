@@ -210,6 +210,21 @@ final class AppState {
         isGoToFolderPresented = true
     }
 
+    func toggleInspector() {
+        settings.showInspector.toggle()
+    }
+
+    func openInspector(for entry: FileEntry? = nil, in targetBrowser: BrowserModel? = nil) {
+        if let entry {
+            let target = targetBrowser ?? browser
+            if let columnID = target.activeColumn?.id,
+               !target.activeSelectionURLs.contains(where: { $0.hasSameFileLocation(as: entry.url) }) {
+                target.updateSelection([entry.url], in: columnID)
+            }
+        }
+        settings.showInspector = true
+    }
+
     func navigateToFolder(_ url: URL) {
         browser.navigate(to: url)
         settings.recordRecentPath(url.standardizedFileURL.path)

@@ -214,9 +214,9 @@ struct FileManageCommands: Commands {
                 .disabled(!hasSelection)
 
             Divider()
-            Button("显示简介") { actions?.showInfo() }
+            Button("显示/隐藏简介") { actions?.showInfo() }
                 .keyboardShortcut("i")
-                .disabled(!hasSelection)
+                .disabled(actions == nil)
             Button("重新命名") { actions?.beginRename() }
                 .disabled(!hasSelection)
             Button("复制副本") { actions?.duplicateSelection() }

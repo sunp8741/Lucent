@@ -1,99 +1,117 @@
 import SwiftUI
 
-/// 选中文件后浮在内容区底部的快捷操作条（macOS 26+ 使用 Liquid Glass，macOS 15 回退到材质样式）。
+/// 多选批量快捷操作条：
+/// 单选时不出现（避免遮挡列表与信息冗余）；仅在多选 2 项及以上时轻量化浮现，提供高频批量动作。
 struct QuickActionBar: View {
     @Environment(AppState.self) private var app
 
     var body: some View {
-        if let entry = app.browser.activeSelection {
-            let entries = app.browser.activeSelectionEntries
+        let entries = app.browser.activeSelectionEntries
+        if entries.count > 1, let primary = entries.first {
             Group {
                 if #available(macOS 26, *) {
-                    glassBar(entry: entry, entries: entries)
+                    glassBar(primary: primary, entries: entries)
                 } else {
-                    fallbackBar(entry: entry, entries: entries)
+                    fallbackBar(primary: primary, entries: entries)
                 }
             }
-            .padding(.bottom, 14)
+            .padding(.bottom, 12)
             .padding(.horizontal, 16)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 
     @available(macOS 26, *)
-    private func glassBar(entry: FileEntry, entries: [FileEntry]) -> some View {
+    private func glassBar(primary: FileEntry, entries: [FileEntry]) -> some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
-                titleBadge(entry: entry, count: entries.count)
+                summaryBadge(count: entries.count, totalBytes: totalFileSize(entries))
                     .glassEffect(.regular, in: .capsule)
 
-                glassActionButton("eye", help: "快速查看") {
-                    app.actions.preview(entry)
+                glassActionButton("pencil", help: "批量重命名") {
+                    app.beginRenaming(primary, in: app.browser)
                 }
-                glassActionButton("folder", help: "在访达中显示") {
-                    app.actions.revealInFinder(entry)
+                glassActionButton("archivebox", help: "压缩为 ZIP") {
+                    app.actions.compress(entries.map(\.url), in: app.browser)
                 }
-                glassActionButton("doc.on.doc", help: "拷贝路径") {
+                glassActionButton("doc.on.doc", help: "拷贝路径（\(entries.count) 项）") {
                     app.actions.copyPaths(entries)
                 }
+                glassActionButton("trash", help: "移到废纸篓（\(entries.count) 项）", destructive: true) {
+                    app.actions.moveToTrash(entries, in: app.browser)
+                }
             }
         }
     }
 
-    private func fallbackBar(entry: FileEntry, entries: [FileEntry]) -> some View {
-        HStack(spacing: 8) {
-            titleBadge(entry: entry, count: entries.count)
-                .background(.regularMaterial, in: Capsule())
-                .overlay(
-                    Capsule()
-                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 0.75)
-                )
-                .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+    private func fallbackBar(primary: FileEntry, entries: [FileEntry]) -> some View {
+        HStack(spacing: 6) {
+            summaryBadge(count: entries.count, totalBytes: totalFileSize(entries))
 
-            fallbackActionButton("eye", help: "快速查看") {
-                app.actions.preview(entry)
+            Divider()
+                .frame(height: 14)
+
+            fallbackActionButton("pencil", help: "批量重命名") {
+                app.beginRenaming(primary, in: app.browser)
             }
-            fallbackActionButton("folder", help: "在访达中显示") {
-                app.actions.revealInFinder(entry)
+            fallbackActionButton("archivebox", help: "压缩为 ZIP") {
+                app.actions.compress(entries.map(\.url), in: app.browser)
             }
-            fallbackActionButton("doc.on.doc", help: "拷贝路径") {
+            fallbackActionButton("doc.on.doc", help: "拷贝路径（\(entries.count) 项）") {
                 app.actions.copyPaths(entries)
             }
+            fallbackActionButton("trash", help: "移到废纸篓（\(entries.count) 项）", destructive: true) {
+                app.actions.moveToTrash(entries, in: app.browser)
+            }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 0.75)
+        )
+        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
     }
 
-    private func titleBadge(entry: FileEntry, count: Int) -> some View {
-        HStack(spacing: 7) {
-            Image(nsImage: IconProvider.icon(for: entry.url))
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 18, height: 18)
+    private func summaryBadge(count: Int, totalBytes: Int64) -> some View {
+        HStack(spacing: 5) {
+            Text("已选 \(count) 项")
+                .font(.callout.weight(.medium))
+                .monospacedDigit()
 
-            Text(badgeTitle(entry: entry, count: count))
-                .font(.callout)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: 220, alignment: .leading)
+            if totalBytes > 0 {
+                Text("·")
+                    .foregroundStyle(.tertiary)
+                Text(formatByteCount(totalBytes))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
     }
 
-    private func badgeTitle(entry: FileEntry, count: Int) -> String {
-        let base = entry.displayName(includingExtension: app.settings.showFileExtensions)
-        return count > 1 ? "已选择 \(count) 项（\(base)…）" : base
+    private func totalFileSize(_ entries: [FileEntry]) -> Int64 {
+        entries.reduce(into: Int64(0)) { sum, entry in
+            if !entry.isBrowsableDirectory, let size = entry.fileSize {
+                sum += size
+            }
+        }
     }
 
     @available(macOS 26, *)
     private func glassActionButton(
         _ symbolName: String,
         help: String,
+        destructive: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbolName)
                 .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(destructive ? Color.red : Color.primary)
                 .frame(width: 18, height: 18)
         }
         .buttonStyle(.glass)
@@ -103,18 +121,15 @@ struct QuickActionBar: View {
     private func fallbackActionButton(
         _ symbolName: String,
         help: String,
+        destructive: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbolName)
-                .font(.system(size: 13, weight: .medium))
-                .frame(width: 30, height: 30)
-                .background(.regularMaterial, in: Circle())
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 0.75)
-                )
-                .shadow(color: .black.opacity(0.1), radius: 5, y: 1.5)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(destructive ? Color.red : Color.primary)
+                .frame(width: 26, height: 24)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(help)

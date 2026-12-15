@@ -97,7 +97,7 @@ struct FileContextMenu: View {
         case .revealInFinder:
             Button("在访达中显示") { app.actions.revealInFinder(entry) }
         case .getInfo:
-            Button("显示简介") { app.actions.showInfo(entry) }
+            Button("显示简介") { app.openInspector(for: entry, in: browser) }
         case .rename:
             Button("重新命名") { app.beginRenaming(entry, in: browser) }
         case .duplicate:

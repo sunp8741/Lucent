@@ -106,6 +106,20 @@ enum ReturnKeyAction: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum DateFormatStyle: String, CaseIterable, Identifiable, Sendable {
+    case relative
+    case absolute
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .relative: "相对日期（今天 / 昨天）"
+        case .absolute: "完整日期（YYYY/MM/DD）"
+        }
+    }
+}
+
 /// 侧边栏「个人收藏」中的用户自定义目录。
 struct FavoriteLocation: Codable, Identifiable, Hashable, Sendable {
     var path: String
@@ -157,6 +171,12 @@ final class AppSettings {
         static let returnKeyAction = "settings.returnKeyAction"
         static let defaultTerminalBundleID = "settings.defaultTerminalBundleID"
         static let recentPaths = "settings.recentPaths"
+        static let alwaysShowTabBar = "settings.alwaysShowTabBar"
+        static let showAlternatingRows = "settings.showAlternatingRows"
+        static let dateFormatStyle = "settings.dateFormatStyle"
+        static let showPathBar = "settings.showPathBar"
+        static let showStatusBar = "settings.showStatusBar"
+        static let showInspector = "settings.showInspector"
     }
 
     static let maxDirectoryStates = 500
@@ -242,6 +262,30 @@ final class AppSettings {
         didSet { defaults.set(recentPaths, forKey: Keys.recentPaths) }
     }
 
+    var alwaysShowTabBar: Bool {
+        didSet { defaults.set(alwaysShowTabBar, forKey: Keys.alwaysShowTabBar) }
+    }
+
+    var showAlternatingRows: Bool {
+        didSet { defaults.set(showAlternatingRows, forKey: Keys.showAlternatingRows) }
+    }
+
+    var dateFormatStyle: DateFormatStyle {
+        didSet { defaults.set(dateFormatStyle.rawValue, forKey: Keys.dateFormatStyle) }
+    }
+
+    var showPathBar: Bool {
+        didSet { defaults.set(showPathBar, forKey: Keys.showPathBar) }
+    }
+
+    var showStatusBar: Bool {
+        didSet { defaults.set(showStatusBar, forKey: Keys.showStatusBar) }
+    }
+
+    var showInspector: Bool {
+        didSet { defaults.set(showInspector, forKey: Keys.showInspector) }
+    }
+
     /// 每个目录记住的视图与排序。刻意不加观察：读写由 BrowserModel 主动触发，
     /// 否则另一栏或另一窗口的写入会连带重绘本栏。
     @ObservationIgnored private var directoryStates: [String: DirectoryViewState]
@@ -262,6 +306,12 @@ final class AppSettings {
         self.returnKeyAction = ReturnKeyAction(rawValue: defaults.string(forKey: Keys.returnKeyAction) ?? "") ?? .open
         self.defaultTerminalBundleID = defaults.string(forKey: Keys.defaultTerminalBundleID) ?? ""
         self.recentPaths = defaults.stringArray(forKey: Keys.recentPaths) ?? []
+        self.alwaysShowTabBar = defaults.object(forKey: Keys.alwaysShowTabBar) as? Bool ?? false
+        self.showAlternatingRows = defaults.object(forKey: Keys.showAlternatingRows) as? Bool ?? false
+        self.dateFormatStyle = DateFormatStyle(rawValue: defaults.string(forKey: Keys.dateFormatStyle) ?? "") ?? .relative
+        self.showPathBar = defaults.object(forKey: Keys.showPathBar) as? Bool ?? true
+        self.showStatusBar = defaults.object(forKey: Keys.showStatusBar) as? Bool ?? true
+        self.showInspector = defaults.object(forKey: Keys.showInspector) as? Bool ?? false
         self.directoryStates = Self.loadJSON(
             [String: DirectoryViewState].self,
             from: defaults,
