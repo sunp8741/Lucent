@@ -12,10 +12,10 @@ struct FileListView: View {
     var pane: TabItem.Pane? = nil
 
     @FocusState private var isFocused: Bool
-    @State private var dateWidth: CGFloat = 130
-    @State private var sizeWidth: CGFloat = 90
+    @State private var dateWidth: CGFloat = 140
+    @State private var sizeWidth: CGFloat = 84
     @State private var kindWidth: CGFloat = 110
-    @State private var dragStartWidth: CGFloat?
+    @State private var listWidth: CGFloat = 0
     @State private var scrollTarget: URL?
     @State private var anchorView: NSView?
     @State private var typeAhead = TypeAheadController()
@@ -48,6 +48,13 @@ struct FileListView: View {
             Divider()
             content
         }
+        .background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { listWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { _, width in listWidth = width }
+            }
+        )
         .background(Color(nsColor: .controlBackgroundColor))
         .onChange(of: browser.focusRequest) { _, request in
             guard let request, request == browser.activeColumn?.id else { return }
@@ -81,27 +88,64 @@ struct FileListView: View {
 
     private let columnHandleWidth: CGFloat = 7
     private let horizontalInset: CGFloat = 10
+    private let minNameWidth: CGFloat = 140
+    private let minColumnWidth: CGFloat = 64
 
     private var header: some View {
         HStack(spacing: 0) {
             sortHeader(.name, title: "名称", alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minWidth: 60, maxWidth: .infinity, alignment: .leading)
 
-            resizeHandle(width: $dateWidth)
+            ColumnResizeHandle { startState, dx in
+                // 拖动「名称 | 修改日期」分割线：右拖增大名称列、缩小修改日期列，其余列不动。
+                let maxDate = max(minColumnWidth, availableFixedBudget - startState.size - startState.kind)
+                dateWidth = clamp(startState.date - dx, min: minColumnWidth, max: maxDate)
+            } snapshot: {
+                (date: dateWidth, size: sizeWidth, kind: kindWidth)
+            }
             sortHeader(.modificationDate, title: "修改日期", alignment: .leading)
                 .frame(width: dateWidth, alignment: .leading)
 
-            resizeHandle(width: $sizeWidth)
+            ColumnResizeHandle { startState, dx in
+                // 拖动「修改日期 | 大小」分割线：右拖增大修改日期列、等量缩小大小列，名称与种类列不动。
+                let minDelta = minColumnWidth - startState.date
+                let maxDelta = startState.size - minColumnWidth
+                let clamped = clamp(dx, min: min(minDelta, maxDelta), max: max(minDelta, maxDelta))
+                dateWidth = startState.date + clamped
+                sizeWidth = startState.size - clamped
+            } snapshot: {
+                (date: dateWidth, size: sizeWidth, kind: kindWidth)
+            }
             sortHeader(.size, title: "大小", alignment: .trailing)
                 .frame(width: sizeWidth, alignment: .trailing)
 
-            resizeHandle(width: $kindWidth)
+            ColumnResizeHandle { startState, dx in
+                // 拖动「大小 | 种类」分割线：右拖增大大小列、等量缩小种类列，名称与修改日期列不动。
+                let minDelta = minColumnWidth - startState.size
+                let maxDelta = startState.kind - minColumnWidth
+                let clamped = clamp(dx, min: min(minDelta, maxDelta), max: max(minDelta, maxDelta))
+                sizeWidth = startState.size + clamped
+                kindWidth = startState.kind - clamped
+            } snapshot: {
+                (date: dateWidth, size: sizeWidth, kind: kindWidth)
+            }
             sortHeader(.kind, title: "种类", alignment: .leading)
                 .frame(width: kindWidth, alignment: .leading)
         }
         .padding(.horizontal, horizontalInset)
         .frame(height: 26)
         .background(.bar)
+    }
+
+    /// 右侧三列固定宽度总上限，确保「名称」列始终保留最小宽度，绝不撑大窗口。
+    private var availableFixedBudget: CGFloat {
+        let total = listWidth > 0 ? listWidth : 600
+        let chrome = horizontalInset * 2 + columnHandleWidth * 3 + minNameWidth
+        return max(minColumnWidth * 3, total - chrome)
+    }
+
+    private func clamp(_ value: CGFloat, min lower: CGFloat, max upper: CGFloat) -> CGFloat {
+        Swift.min(Swift.max(value, lower), upper)
     }
 
     private func sortHeader(_ key: FileSortKey, title: String, alignment: Alignment) -> some View {
@@ -131,31 +175,6 @@ struct FileListView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private func resizeHandle(width: Binding<CGFloat>) -> some View {
-        Rectangle()
-            .fill(Color(nsColor: .separatorColor).opacity(0.35))
-            .frame(width: 1)
-            .frame(maxHeight: .infinity)
-            .padding(.horizontal, 3)
-            .contentShape(Rectangle())
-            .onHover { hovering in
-                if hovering {
-                    NSCursor.resizeLeftRight.push()
-                } else {
-                    NSCursor.pop()
-                }
-            }
-            .gesture(
-                DragGesture()
-                    .onChanged { value in
-                        if dragStartWidth == nil { dragStartWidth = width.wrappedValue }
-                        guard let start = dragStartWidth else { return }
-                        width.wrappedValue = max(60, start + value.translation.width)
-                    }
-                    .onEnded { _ in dragStartWidth = nil }
-            )
     }
 
     // MARK: - Content
@@ -450,6 +469,74 @@ struct FileListView: View {
     private var backgroundMenu: some View {
         DirectoryBackgroundMenu(directory: directory, browser: browser) {
             browser.reloadAll()
+        }
+    }
+}
+
+// MARK: - Column resize handle
+
+/// 表头列宽拖拽把手：在 `.global` 坐标系下追踪位移，彻底消除局部坐标系跟随视图移动导致的反向与剧烈抖动。
+private struct ColumnResizeHandle<Snapshot>: View {
+    let onDrag: (Snapshot, CGFloat) -> Void
+    let snapshot: () -> Snapshot
+
+    @State private var isHovering = false
+    @State private var isDragging = false
+    @State private var dragStartX: CGFloat?
+    @State private var dragSnapshot: Snapshot?
+    @State private var cursorPushed = false
+
+    var body: some View {
+        ZStack {
+            Color.clear
+                .frame(width: 7)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+
+            Rectangle()
+                .fill(isHovering || isDragging ? Color.accentColor.opacity(0.8) : Color(nsColor: .separatorColor).opacity(0.4))
+                .frame(width: isHovering || isDragging ? 2 : 1)
+                .frame(maxHeight: .infinity)
+        }
+        .onHover { hovering in
+            isHovering = hovering
+            updateCursor()
+        }
+        .onDisappear {
+            if cursorPushed {
+                NSCursor.pop()
+                cursorPushed = false
+            }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { value in
+                    if dragStartX == nil {
+                        dragStartX = value.startLocation.x
+                        dragSnapshot = snapshot()
+                        isDragging = true
+                        updateCursor()
+                    }
+                    guard let startX = dragStartX, let initial = dragSnapshot else { return }
+                    onDrag(initial, value.location.x - startX)
+                }
+                .onEnded { _ in
+                    dragStartX = nil
+                    dragSnapshot = nil
+                    isDragging = false
+                    updateCursor()
+                }
+        )
+    }
+
+    private func updateCursor() {
+        let shouldShow = isHovering || isDragging
+        if shouldShow && !cursorPushed {
+            NSCursor.resizeLeftRight.push()
+            cursorPushed = true
+        } else if !shouldShow && cursorPushed {
+            NSCursor.pop()
+            cursorPushed = false
         }
     }
 }
