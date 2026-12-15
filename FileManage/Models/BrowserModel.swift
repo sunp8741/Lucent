@@ -65,11 +65,55 @@ final class BrowserModel {
         }
     }
 
+    /// 当前列的全部选中条目，按可见顺序排列，供批量文件操作使用。
+    var activeSelectionEntries: [FileEntry] {
+        guard let column = activeColumn, !column.selection.isEmpty else { return [] }
+        let selected = column.selection
+        let ordered = visibleEntries
+        let hits = ordered.filter { entry in
+            selected.contains { $0.hasSameFileLocation(as: entry.url) }
+        }
+        if !hits.isEmpty {
+            return hits
+        }
+        return column.entries.filter { entry in
+            selected.contains { $0.hasSameFileLocation(as: entry.url) }
+        }
+    }
+
+    /// 右键操作目标集合：若目标条目属于选区则返回整批选中项，否则只返回该条目。
+    func targetEntries(for entry: FileEntry, in column: Column? = nil) -> [FileEntry] {
+        guard let targetColumn = column ?? activeColumn else { return [entry] }
+        let selected = targetColumn.selection
+        guard selected.contains(where: { $0.hasSameFileLocation(as: entry.url) }) else {
+            return [entry]
+        }
+
+        let ordered = targetColumn.id == activeColumn?.id
+            ? visibleEntries
+            : targetColumn.entries
+        let hits = ordered.filter { candidate in
+            selected.contains { $0.hasSameFileLocation(as: candidate.url) }
+        }
+        return hits.isEmpty ? [entry] : hits
+    }
+
     /// 当前列的全部选中项，按可见顺序排列，供拖拽等批量操作使用。
     var activeSelectionURLs: [URL] {
-        guard let column = activeColumn else { return [] }
-        return visibleEntries.map(\.url).filter { url in
-            column.selection.contains { $0.hasSameFileLocation(as: url) }
+        activeSelectionEntries.map(\.url)
+    }
+
+    /// 全选当前可见条目（列表中包含展开子项；分栏/图标视图按传入的可见条目集合）。
+    func selectAll(entries: [FileEntry], in columnID: UUID? = nil) {
+        let targetID = columnID ?? activeColumn?.id
+        guard let targetID,
+              let index = columns.firstIndex(where: { $0.id == targetID }),
+              !entries.isEmpty
+        else { return }
+        activeColumnID = targetID
+        columns[index].selection = Set(entries.map(\.url))
+        if columns.count > index + 1 {
+            columns.removeSubrange((index + 1)...)
         }
     }
 
@@ -107,13 +151,17 @@ final class BrowserModel {
 
         rootURL = target
         applyStoredState(for: target)
-        // 进入目录时重新读盘：目录可能在离开期间被外部删除或改动，
-        // 而 FSEvents 只监听当前显示的目录，缓存里的旧结果会变成幽灵列表。
+        // 若已有缓存，先展示缓存内容避免前进/后退白屏闪烁；
+        // 同时在后台静默重新读盘，校验目录是否被外部改动或删除。
+        let cached = loader.cachedEntries(for: target)
         loader.invalidate(target)
         expandedDirectories.removeAll()
         childEntries.removeAll()
         loadingExpansions.removeAll()
-        let column = Column(url: target)
+        var column = Column(url: target)
+        if let cached {
+            column.entries = sortFileEntries(cached, by: sortDescriptor)
+        }
         columns = [column]
         activeColumnID = column.id
         load(column, selecting: selecting)
@@ -287,17 +335,7 @@ final class BrowserModel {
 
     /// 拖拽内容：被拖条目在选中集合里时带上整列（含展开子项）的选择，否则只拖它自己。
     func draggedURLs(for entry: FileEntry, in column: Column?) -> [URL] {
-        guard let column else { return [entry.url] }
-        let selected = column.selection
-        guard selected.contains(entry.url) else { return [entry.url] }
-
-        let ordered = column.id == activeColumn?.id
-            ? visibleEntries.map(\.url)
-            : column.entries.map(\.url)
-        let hits = ordered.filter { url in
-            selected.contains { $0.hasSameFileLocation(as: url) }
-        }
-        return hits.isEmpty ? [entry.url] : hits
+        targetEntries(for: entry, in: column).map(\.url)
     }
 
     /// 展开子树变化后，把已不存在的条目从选中集合里剔除。

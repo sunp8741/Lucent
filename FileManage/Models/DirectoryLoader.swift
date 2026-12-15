@@ -22,6 +22,11 @@ final class DirectoryLoader: @unchecked Sendable {
         cache.totalCostLimit = 96 * 1024 * 1024
     }
 
+    func cachedEntries(for url: URL) -> [FileEntry]? {
+        let key = url.standardizedFileURL
+        return cache.object(forKey: key as NSURL)?.entries
+    }
+
     func entries(for url: URL) async -> DirectoryLoadResult {
         let key = url.standardizedFileURL
         if let cached = cache.object(forKey: key as NSURL) {

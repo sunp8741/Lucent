@@ -37,6 +37,15 @@ enum ArchiveExtractor {
 
     /// 解压到指定目录。该方法会阻塞当前线程，应在后台任务中调用。
     static func extract(_ archive: URL, into directory: URL) throws {
+        try extract(archive, into: directory, onProcess: nil)
+    }
+
+    /// 支持外部持有并终止子进程的解压方法。
+    static func extract(
+        _ archive: URL,
+        into directory: URL,
+        onProcess: ((Process) -> Void)?
+    ) throws {
         guard let format = format(for: archive) else {
             throw ArchiveError.unsupportedFormat(archive.lastPathComponent)
         }
@@ -55,11 +64,15 @@ enum ArchiveExtractor {
             process.arguments = ["-xf", archive.path, "-C", directory.path]
         }
 
+        onProcess?(process)
         try process.run()
         let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 
         guard process.terminationStatus == 0 else {
+            if process.terminationReason == .uncaughtSignal {
+                throw CancellationError()
+            }
             let message = String(data: errorData, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             throw ArchiveError.commandFailed(

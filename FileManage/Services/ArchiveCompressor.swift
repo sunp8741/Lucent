@@ -36,6 +36,15 @@ enum ArchiveCompressor {
 
     /// 压缩到指定路径。会阻塞当前线程，应在后台任务中调用。
     static func compress(_ urls: [URL], to destination: URL) throws {
+        try compress(urls, to: destination, onProcess: nil)
+    }
+
+    /// 支持外部持有并终止子进程的压缩方法。
+    static func compress(
+        _ urls: [URL],
+        to destination: URL,
+        onProcess: ((Process) -> Void)?
+    ) throws {
         guard let directory = urls.first?.deletingLastPathComponent() else { return }
 
         let process = Process()
@@ -46,12 +55,16 @@ enum ArchiveCompressor {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = errorPipe
 
+        onProcess?(process)
         try process.run()
         let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 
         guard process.terminationStatus == 0 else {
             try? FileManager.default.removeItem(at: destination)
+            if process.terminationReason == .uncaughtSignal {
+                throw CancellationError()
+            }
             let message = String(data: errorData, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             throw ArchiveError.commandFailed(message.isEmpty ? "无法创建压缩包。" : message)

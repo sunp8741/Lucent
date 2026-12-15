@@ -11,12 +11,28 @@ final class LocationsProvider {
         let url: URL
         let name: String
         let isInternal: Bool
+        let isEjectable: Bool
 
         var id: String { "volume:" + url.standardizedFileURL.path }
 
         var symbolName: String {
             isInternal ? "internaldrive" : "externaldrive"
         }
+    }
+
+    static var trashURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".Trash", isDirectory: true)
+            .standardizedFileURL
+    }
+
+    var trashLocation: SidebarLocation {
+        SidebarLocation(
+            id: SidebarItemID.trash.rawValue,
+            title: SidebarItemID.trash.title,
+            symbolName: SidebarItemID.trash.symbolName,
+            url: Self.trashURL
+        )
     }
 
     private(set) var volumes: [Volume] = []
@@ -72,7 +88,9 @@ final class LocationsProvider {
             .volumeNameKey,
             .volumeIsInternalKey,
             .volumeIsBrowsableKey,
-            .volumeIsLocalKey
+            .volumeIsLocalKey,
+            .volumeIsEjectableKey,
+            .volumeIsRemovableKey
         ]
 
         let urls = FileManager.default.mountedVolumeURLs(
@@ -85,11 +103,17 @@ final class LocationsProvider {
             guard let values = try? url.resourceValues(forKeys: keys) else { continue }
             guard values.volumeIsBrowsable != false else { continue }
             let name = values.volumeName ?? url.lastPathComponent
+            let isInternal = values.volumeIsInternal ?? false
+            let isBootVolume = url.standardizedFileURL.path == "/"
+            let isEjectable = !isBootVolume && !isInternal && (
+                (values.volumeIsEjectable ?? false) || (values.volumeIsRemovable ?? false)
+            )
             result.append(
                 Volume(
                     url: url,
                     name: name,
-                    isInternal: values.volumeIsInternal ?? false
+                    isInternal: isInternal,
+                    isEjectable: isEjectable
                 )
             )
         }

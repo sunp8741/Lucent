@@ -41,6 +41,7 @@ enum SidebarItemID: String, CaseIterable, Identifiable, Sendable {
     case icloud
     case applications
     case volumes
+    case trash
 
     var id: String { rawValue }
 
@@ -53,6 +54,7 @@ enum SidebarItemID: String, CaseIterable, Identifiable, Sendable {
         case .icloud: "iCloud 云盘"
         case .applications: "应用程序"
         case .volumes: "磁盘"
+        case .trash: "废纸篓"
         }
     }
 
@@ -65,6 +67,7 @@ enum SidebarItemID: String, CaseIterable, Identifiable, Sendable {
         case .icloud: "icloud"
         case .applications: "square.grid.2x2"
         case .volumes: "internaldrive"
+        case .trash: "trash"
         }
     }
 }
@@ -85,6 +88,20 @@ enum NewTabDefaultLocation: String, CaseIterable, Identifiable, Sendable {
         case .downloads: "下载"
         case .desktop: "桌面"
         case .custom: "自定义位置…"
+        }
+    }
+}
+
+enum ReturnKeyAction: String, CaseIterable, Identifiable, Sendable {
+    case open
+    case rename
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .open: "打开"
+        case .rename: "重新命名（访达习惯）"
         }
     }
 }
@@ -137,9 +154,13 @@ final class AppSettings {
         static let favoriteLocations = "settings.favoriteLocations"
         static let openCommands = "settings.openCommands"
         static let directoryViewStates = "settings.directoryViewStates"
+        static let returnKeyAction = "settings.returnKeyAction"
+        static let defaultTerminalBundleID = "settings.defaultTerminalBundleID"
+        static let recentPaths = "settings.recentPaths"
     }
 
     static let maxDirectoryStates = 500
+    static let maxRecentPaths = 15
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -209,6 +230,18 @@ final class AppSettings {
         didSet { saveJSON(openCommands, forKey: Keys.openCommands) }
     }
 
+    var returnKeyAction: ReturnKeyAction {
+        didSet { defaults.set(returnKeyAction.rawValue, forKey: Keys.returnKeyAction) }
+    }
+
+    var defaultTerminalBundleID: String {
+        didSet { defaults.set(defaultTerminalBundleID, forKey: Keys.defaultTerminalBundleID) }
+    }
+
+    var recentPaths: [String] {
+        didSet { defaults.set(recentPaths, forKey: Keys.recentPaths) }
+    }
+
     /// 每个目录记住的视图与排序。刻意不加观察：读写由 BrowserModel 主动触发，
     /// 否则另一栏或另一窗口的写入会连带重绘本栏。
     @ObservationIgnored private var directoryStates: [String: DirectoryViewState]
@@ -226,6 +259,9 @@ final class AppSettings {
         self.contextMenuItems = Self.loadContextMenuItems(from: defaults)
         self.favoriteLocations = Self.loadJSON([FavoriteLocation].self, from: defaults, forKey: Keys.favoriteLocations) ?? []
         self.openCommands = Self.loadJSON([OpenCommand].self, from: defaults, forKey: Keys.openCommands) ?? []
+        self.returnKeyAction = ReturnKeyAction(rawValue: defaults.string(forKey: Keys.returnKeyAction) ?? "") ?? .open
+        self.defaultTerminalBundleID = defaults.string(forKey: Keys.defaultTerminalBundleID) ?? ""
+        self.recentPaths = defaults.stringArray(forKey: Keys.recentPaths) ?? []
         self.directoryStates = Self.loadJSON(
             [String: DirectoryViewState].self,
             from: defaults,
@@ -290,6 +326,37 @@ final class AppSettings {
     func removeFavorite(_ url: URL) {
         let path = url.standardizedFileURL.path
         favoriteLocations.removeAll { $0.path == path }
+    }
+
+    func moveFavorite(fromOffsets source: IndexSet, toOffset destination: Int) {
+        guard !source.isEmpty else { return }
+        let items = source.sorted().map { favoriteLocations[$0] }
+        let removedBeforeDestination = source.filter { $0 < destination }.count
+        for index in source.sorted(by: >) {
+            favoriteLocations.remove(at: index)
+        }
+        let targetIndex = max(0, min(destination - removedBeforeDestination, favoriteLocations.count))
+        favoriteLocations.insert(contentsOf: items, at: targetIndex)
+    }
+
+    func moveFavorite(draggedPath: String, beforePath: String) {
+        guard draggedPath != beforePath,
+              let fromIndex = favoriteLocations.firstIndex(where: { $0.path == draggedPath }),
+              let toIndex = favoriteLocations.firstIndex(where: { $0.path == beforePath })
+        else { return }
+        let item = favoriteLocations.remove(at: fromIndex)
+        favoriteLocations.insert(item, at: toIndex)
+    }
+
+    // MARK: - Recent paths
+
+    func recordRecentPath(_ path: String) {
+        let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+        recentPaths.removeAll { $0 == standardized }
+        recentPaths.insert(standardized, at: 0)
+        if recentPaths.count > Self.maxRecentPaths {
+            recentPaths.removeLast(recentPaths.count - Self.maxRecentPaths)
+        }
     }
 
     // MARK: - Context menu

@@ -15,6 +15,7 @@ enum ContextMenuItemID: String, Codable, CaseIterable, Identifiable, Sendable {
     case compress
     case unzip
     case moveToTrash
+    case deleteImmediately
 
     var id: String { rawValue }
 
@@ -34,6 +35,7 @@ enum ContextMenuItemID: String, Codable, CaseIterable, Identifiable, Sendable {
         case .compress: "压缩"
         case .unzip: "解压缩"
         case .moveToTrash: "移到废纸篓"
+        case .deleteImmediately: "立即删除…"
         }
     }
 
@@ -53,6 +55,7 @@ enum ContextMenuItemID: String, Codable, CaseIterable, Identifiable, Sendable {
         case .compress: "archivebox"
         case .unzip: "doc.zipper"
         case .moveToTrash: "trash"
+        case .deleteImmediately: "trash.slash"
         }
     }
 }
@@ -75,6 +78,7 @@ struct ContextMenuEntry: Codable, Identifiable, Hashable, Sendable {
         .init(id: .showInTerminal, isEnabled: true),
         .init(id: .compress, isEnabled: true),
         .init(id: .unzip, isEnabled: true),
-        .init(id: .moveToTrash, isEnabled: true)
+        .init(id: .moveToTrash, isEnabled: true),
+        .init(id: .deleteImmediately, isEnabled: true)
     ]
 }

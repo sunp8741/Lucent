@@ -1,36 +1,58 @@
 import AppKit
 import Observation
 
-/// 轮询系统剪贴板的变化，供界面判断是否显示「粘贴」入口。
+/// 轮询系统剪贴板的变化，供界面判断是否显示「粘贴」「移动到此处」以及被剪切文件的半透明状态。
 /// 只读取 changeCount，剪贴板未变化时不解析内容。
 @MainActor
 @Observable
 final class ClipboardWatcher {
 
     private(set) var hasCopiedFiles = false
+    private(set) var cutURLs: [URL] = []
 
+    var hasCutFiles: Bool { !cutURLs.isEmpty }
+
+    func isCut(_ url: URL) -> Bool {
+        cutURLs.contains { $0.hasSameFileLocation(as: url) }
+    }
+
+    @ObservationIgnored private let pasteboard: NSPasteboard
     @ObservationIgnored private var lastChangeCount = -1
     @ObservationIgnored private var watchTask: Task<Void, Never>?
 
-    init() {
+    init(pasteboard: NSPasteboard = .general, startWatching: Bool = true) {
+        self.pasteboard = pasteboard
         refresh()
-        watchTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(600))
-                guard let self else { return }
-                self.refreshIfChanged()
+        if startWatching {
+            watchTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(600))
+                    guard let self else { return }
+                    self.refreshIfChanged()
+                }
             }
         }
     }
 
+    deinit {
+        watchTask?.cancel()
+    }
+
     /// 应用内刚写入剪贴板后立即同步状态，不必等下一次轮询。
     func refresh() {
-        lastChangeCount = NSPasteboard.general.changeCount
-        hasCopiedFiles = FileClipboard.hasFileURLs
+        lastChangeCount = pasteboard.changeCount
+        FileClipboard.validateCutState(pasteboard: pasteboard)
+        cutURLs = FileClipboard.activeCutURLs(pasteboard: pasteboard)
+        hasCopiedFiles = FileClipboard.hasFileURLs(in: pasteboard)
+    }
+
+    func cancelCut() {
+        FileClipboard.clearCutState()
+        cutURLs = []
     }
 
     private func refreshIfChanged() {
-        guard NSPasteboard.general.changeCount != lastChangeCount else { return }
+        guard pasteboard.changeCount != lastChangeCount else { return }
         refresh()
     }
 }
