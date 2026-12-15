@@ -11,7 +11,9 @@ struct SearchWindowView: View {
     var togglePreview: ([URL]) -> Void
 
     @State private var selection: Set<URL> = []
+    @Environment(\.appearsActive) private var appearsActive
     @FocusState private var inputFocused: Bool
+    @FocusState private var resultsFocused: Bool
 
     private let locationWidth: CGFloat = 220
     private let sizeWidth: CGFloat = 90
@@ -247,6 +249,7 @@ struct SearchWindowView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .focused($resultsFocused)
         .onKeyPress(.return) {
             openSelection()
             return .handled
@@ -258,7 +261,10 @@ struct SearchWindowView: View {
     }
 
     private func row(_ hit: SearchHit) -> some View {
-        HStack(spacing: 0) {
+        // 蓝色高亮只出现在结果列表获得焦点时，此时文字反白。
+        let emphasized = resultsFocused && appearsActive && selection.contains(hit.url)
+
+        return HStack(spacing: 0) {
             HStack(spacing: 7) {
                 Image(nsImage: IconProvider.icon(for: hit.url))
                     .resizable()
@@ -267,6 +273,7 @@ struct SearchWindowView: View {
                     .frame(width: 16, height: 16)
                 Text(hit.name)
                     .font(.system(size: 13))
+                    .foregroundStyle(Color.rowText(emphasized: emphasized))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
@@ -274,18 +281,20 @@ struct SearchWindowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(abbreviatedPath(hit.parentPath))
+                .foregroundStyle(Color.rowSecondaryText(emphasized: emphasized))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(width: locationWidth, alignment: .leading)
 
             Text(hit.isDirectory ? "--" : listSizeText(for: hit.fileEntry))
+                .foregroundStyle(Color.rowSecondaryText(emphasized: emphasized))
                 .frame(width: sizeWidth, alignment: .leading)
 
             Text(listDateText(hit.modificationDate))
+                .foregroundStyle(Color.rowSecondaryText(emphasized: emphasized))
                 .frame(width: dateWidth, alignment: .leading)
         }
         .font(.system(size: 12))
-        .foregroundStyle(.secondary)
         .padding(.vertical, 3)
         .contentShape(Rectangle())
     }

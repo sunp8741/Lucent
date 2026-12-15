@@ -15,6 +15,7 @@ struct FileOperationTests {
         try testApplySwap(in: base)
         try testZip(in: base)
         try testTar(in: base)
+        try testCompress(in: base)
         try testDetailedCopy(in: base)
 
         print("FileOperationTests passed")
@@ -224,6 +225,59 @@ struct FileOperationTests {
         assert(tarData == "tar-data", "tar 解压内容不完整")
         assert(!ArchiveExtractor.canExtract(base.appendingPathComponent("plain.txt")),
                "非压缩文件不应被判定为可解压")
+    }
+
+    // MARK: - Compress
+
+    static func testCompress(in base: URL) throws {
+        let payload = base.appendingPathComponent("compress-payload", isDirectory: true)
+        try FileManager.default.createDirectory(at: payload, withIntermediateDirectories: true)
+        let first = try makeFile("one.txt", in: payload, contents: "one")
+        let second = try makeFile("two.txt", in: payload, contents: "two")
+        let folder = payload.appendingPathComponent("folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try "inner".write(to: folder.appendingPathComponent("inner.txt"), atomically: true, encoding: .utf8)
+
+        // 单个文件：以文件名命名，压缩包内直接是文件本身。
+        let single = ArchiveCompressor.uniqueDestination(for: [first.url], in: payload)
+        assert(single.lastPathComponent == "one.zip", "单文件命名错误：\(single.lastPathComponent)")
+        try ArchiveCompressor.compress([first.url], to: single)
+
+        let singleOutput = base.appendingPathComponent("compress-single", isDirectory: true)
+        try FileManager.default.createDirectory(at: singleOutput, withIntermediateDirectories: true)
+        try ArchiveExtractor.extract(single, into: singleOutput)
+        let extracted = try String(contentsOf: singleOutput.appendingPathComponent("one.txt"), encoding: .utf8)
+        assert(extracted == "one", "单文件压缩内容不完整")
+
+        // 文件夹：压缩包内保留文件夹本身。
+        let folderZip = ArchiveCompressor.uniqueDestination(for: [folder], in: payload)
+        assert(folderZip.lastPathComponent == "folder.zip", "文件夹命名错误：\(folderZip.lastPathComponent)")
+        try ArchiveCompressor.compress([folder], to: folderZip)
+
+        let folderOutput = base.appendingPathComponent("compress-folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderOutput, withIntermediateDirectories: true)
+        try ArchiveExtractor.extract(folderZip, into: folderOutput)
+        let inner = try String(
+            contentsOf: folderOutput.appendingPathComponent("folder/inner.txt"),
+            encoding: .utf8
+        )
+        assert(inner == "inner", "文件夹压缩应保留目录结构")
+
+        // 多选：统一命名为「归档.zip」。
+        let multi = ArchiveCompressor.uniqueDestination(for: [first.url, second.url], in: payload)
+        assert(multi.lastPathComponent == "归档.zip", "多选命名错误：\(multi.lastPathComponent)")
+        try ArchiveCompressor.compress([first.url, second.url], to: multi)
+
+        let multiOutput = base.appendingPathComponent("compress-multi", isDirectory: true)
+        try FileManager.default.createDirectory(at: multiOutput, withIntermediateDirectories: true)
+        try ArchiveExtractor.extract(multi, into: multiOutput)
+        assert(FileManager.default.fileExists(atPath: multiOutput.appendingPathComponent("one.txt").path))
+        assert(FileManager.default.fileExists(atPath: multiOutput.appendingPathComponent("two.txt").path),
+               "多选压缩应包含全部文件")
+
+        // 重名递增。
+        let again = ArchiveCompressor.uniqueDestination(for: [first.url], in: payload)
+        assert(again.lastPathComponent == "one 2.zip", "重名应递增：\(again.lastPathComponent)")
     }
 
     // MARK: - Copy

@@ -17,20 +17,13 @@ struct ViewModeMenu: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: browser.viewMode.symbolName)
-                    .font(.system(size: 14, weight: .regular))
-                    .frame(width: 18, height: 18)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
+            Image(systemName: browser.viewMode.symbolName)
+                .font(.system(size: 14, weight: .regular))
+                .frame(width: 18, height: 18)
         }
         .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
         .fixedSize()
+        .padding(.horizontal, 14)
         .help("切换视图")
     }
 }

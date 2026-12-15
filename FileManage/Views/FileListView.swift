@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// 访达式列表视图：可排序的列头 + 可就地展开的文件夹树。
 struct FileListView: View {
     @Environment(AppState.self) private var app
+    @Environment(\.appearsActive) private var appearsActive
 
     let browser: BrowserModel
     var tab: TabItem? = nil
@@ -258,10 +259,15 @@ struct FileListView: View {
     }
 
     private func entryRow(_ entry: FileEntry, depth: Int) -> some View {
-        HStack(spacing: 0) {
+        // 蓝色高亮只出现在列表获得焦点时，此时文字反白；失焦的灰底选中保持正文色。
+        let emphasized = isFocused
+            && appearsActive
+            && browser.activeColumn?.selection.contains(entry.url) == true
+
+        return HStack(spacing: 0) {
             HStack(spacing: 5) {
                 Color.clear.frame(width: CGFloat(depth) * 16, height: 1)
-                disclosure(for: entry)
+                disclosure(for: entry, emphasized: emphasized)
                 Image(nsImage: IconProvider.icon(for: entry.url))
                     .resizable()
                     .interpolation(.high)
@@ -269,6 +275,7 @@ struct FileListView: View {
                     .frame(width: settings.iconSize.dimension, height: settings.iconSize.dimension)
                 Text(entry.displayName(includingExtension: settings.showFileExtensions))
                     .font(.system(size: 13))
+                    .foregroundStyle(Color.rowText(emphasized: emphasized))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
@@ -276,28 +283,30 @@ struct FileListView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(listDateText(entry.modificationDate))
+                .foregroundStyle(Color.rowSecondaryText(emphasized: emphasized))
                 .frame(width: dateWidth, alignment: .leading)
             Text(listSizeText(for: entry))
+                .foregroundStyle(Color.rowSecondaryText(emphasized: emphasized))
                 .frame(width: sizeWidth, alignment: .leading)
             Text(listKindText(for: entry))
+                .foregroundStyle(Color.rowSecondaryText(emphasized: emphasized))
                 .frame(width: kindWidth, alignment: .leading)
         }
         .font(.system(size: 12))
-        .foregroundStyle(.secondary)
         .opacity(entry.isHidden ? 0.6 : 1)
         .padding(.vertical, min(settings.iconSize.rowVerticalPadding, 4))
         .contentShape(Rectangle())
     }
 
     @ViewBuilder
-    private func disclosure(for entry: FileEntry) -> some View {
+    private func disclosure(for entry: FileEntry, emphasized: Bool) -> some View {
         if entry.isBrowsableDirectory {
             Button {
                 browser.toggleExpanded(entry.url)
             } label: {
                 Image(systemName: browser.isExpanded(entry.url) ? "chevron.down" : "chevron.right")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(emphasized ? Color.white.opacity(0.85) : Color.secondary)
                     .frame(width: 12, height: 12)
                     .contentShape(Rectangle())
             }

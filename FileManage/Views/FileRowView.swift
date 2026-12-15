@@ -4,6 +4,8 @@ struct FileRowView: View {
     let entry: FileEntry
     let iconSize: IconSize
     let showsExtension: Bool
+    /// 所在列获得焦点且该行被选中时为 true，此时文字反白。
+    let isEmphasized: Bool
 
     var body: some View {
         HStack(spacing: 7) {
@@ -15,6 +17,7 @@ struct FileRowView: View {
 
             Text(entry.displayName(includingExtension: showsExtension))
                 .font(.system(size: 13))
+                .foregroundStyle(Color.rowText(emphasized: isEmphasized))
                 .lineLimit(1)
                 .truncationMode(.middle)
 

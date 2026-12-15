@@ -91,6 +91,10 @@ struct FileContextMenu: View {
             Button("拷贝路径") { app.actions.copyPath(entry) }
         case .showInTerminal:
             Button("在终端中打开") { app.actions.openInTerminal(entry) }
+        case .compress:
+            Button("压缩") {
+                app.actions.compress(browser.draggedURLs(for: entry, in: browser.activeColumn), in: browser)
+            }
         case .unzip:
             Button("解压缩") { app.actions.extractArchive(entry, in: browser) }
         case .moveToTrash:

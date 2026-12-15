@@ -3,8 +3,10 @@ import SwiftUI
 struct SidebarView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(LocationsProvider.self) private var locations
+    @Environment(\.appearsActive) private var appearsActive
 
     @Binding var selection: String?
+    @FocusState private var isListFocused: Bool
     let onOpen: (URL) -> Void
 
     private var commonLocations: [SidebarLocation] {
@@ -71,6 +73,7 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .focused($isListFocused)
         .navigationTitle("文件管理器")
         .onChange(of: selection) { _, newValue in
             guard let newValue, let url = url(for: newValue) else { return }
@@ -79,7 +82,11 @@ struct SidebarView: View {
     }
 
     private func sidebarRow(title: String, symbolName: String, tag: String, url: URL) -> some View {
-        Label(title, systemImage: symbolName)
+        // 蓝色高亮只出现在列表获得焦点时，此时文字反白；失焦的灰底选中保持正文色。
+        let emphasized = selection == tag && isListFocused && appearsActive
+
+        return Label(title, systemImage: symbolName)
+            .foregroundStyle(Color.rowText(emphasized: emphasized))
             .tag(tag)
             .contentShape(Rectangle())
             .simultaneousGesture(

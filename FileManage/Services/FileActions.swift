@@ -403,6 +403,30 @@ final class FileActions {
 
     // MARK: - Archive
 
+    /// 把文件/文件夹压缩为 zip，生成在当前目录并选中新压缩包。
+    func compress(_ urls: [URL], in targetBrowser: BrowserModel? = nil) {
+        guard let directory = urls.first?.deletingLastPathComponent() else { return }
+        let destination = ArchiveCompressor.uniqueDestination(for: urls, in: directory)
+        let browserToRefresh = targetBrowser ?? currentBrowser
+
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try ArchiveCompressor.compress(urls, to: destination) }
+            }.value
+
+            guard let self else { return }
+            switch result {
+            case .success:
+                browserToRefresh.refreshDirectory(directory, selecting: destination)
+                self.undoHistory.push("压缩") { [weak self] in
+                    self?.discard([destination], in: directory, browser: browserToRefresh)
+                }
+            case .failure(let error):
+                self.presentError("无法压缩：\(error.localizedDescription)")
+            }
+        }
+    }
+
     /// 解压到压缩包所在目录（即当前目录）。
     func extractArchive(_ entry: FileEntry, in targetBrowser: BrowserModel? = nil) {
         guard ArchiveExtractor.canExtract(entry.url) else {

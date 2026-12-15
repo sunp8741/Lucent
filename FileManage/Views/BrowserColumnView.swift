@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct BrowserColumnView: View {
     @Environment(AppState.self) private var app
+    @Environment(\.appearsActive) private var appearsActive
 
     let column: BrowserModel.Column
     var width: CGFloat? = 258
@@ -156,7 +157,10 @@ struct BrowserColumnView: View {
                 FileRowView(
                     entry: entry,
                     iconSize: settings.iconSize,
-                    showsExtension: settings.showFileExtensions
+                    showsExtension: settings.showFileExtensions,
+                    isEmphasized: isFocused
+                        && appearsActive
+                        && column.selection.contains(entry.url)
                 )
                 .tag(entry.url)
                 .id(entry.url)
