@@ -8,9 +8,11 @@ import Observation
 final class ClipboardWatcher {
 
     private(set) var hasCopiedFiles = false
+    private(set) var hasPasteableContent = false
     private(set) var cutURLs: [URL] = []
 
     var hasCutFiles: Bool { !cutURLs.isEmpty }
+    var canPasteAsFile: Bool { !hasCopiedFiles && hasPasteableContent }
 
     func isCut(_ url: URL) -> Bool {
         cutURLs.contains { $0.hasSameFileLocation(as: url) }
@@ -19,11 +21,21 @@ final class ClipboardWatcher {
     @ObservationIgnored private let pasteboard: NSPasteboard
     @ObservationIgnored private var lastChangeCount = -1
     @ObservationIgnored private var watchTask: Task<Void, Never>?
+    @ObservationIgnored private var activeObserver: NSObjectProtocol?
 
     init(pasteboard: NSPasteboard = .general, startWatching: Bool = true) {
         self.pasteboard = pasteboard
         refresh()
         if startWatching {
+            activeObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.refreshIfChanged()
+                }
+            }
             watchTask = Task { [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(600))
@@ -36,6 +48,9 @@ final class ClipboardWatcher {
 
     deinit {
         watchTask?.cancel()
+        if let activeObserver {
+            NotificationCenter.default.removeObserver(activeObserver)
+        }
     }
 
     /// 应用内刚写入剪贴板后立即同步状态，不必等下一次轮询。
@@ -44,6 +59,7 @@ final class ClipboardWatcher {
         FileClipboard.validateCutState(pasteboard: pasteboard)
         cutURLs = FileClipboard.activeCutURLs(pasteboard: pasteboard)
         hasCopiedFiles = FileClipboard.hasFileURLs(in: pasteboard)
+        hasPasteableContent = !hasCopiedFiles && FileClipboard.hasPasteableContent(in: pasteboard)
     }
 
     func cancelCut() {

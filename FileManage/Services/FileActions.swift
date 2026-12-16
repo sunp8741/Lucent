@@ -640,8 +640,12 @@ final class FileActions {
         onClipboardChanged?()
     }
 
-    /// ⌘V：若剪贴板处于有效剪切态则移动，否则拷贝到指定目录。
-    func paste(into directory: URL, in targetBrowser: BrowserModel? = nil) {
+    /// ⌘V：若剪贴板处于有效剪切态则移动，有文件 URL 则拷贝，否则将图片/文本粘贴为文件。
+    func paste(
+        into directory: URL,
+        in targetBrowser: BrowserModel? = nil,
+        onClipboardFileCreated: ((FileEntry, Bool) -> Void)? = nil
+    ) {
         let cutURLs = FileClipboard.activeCutURLs()
         if !cutURLs.isEmpty {
             onClipboardChanged?()
@@ -650,8 +654,81 @@ final class FileActions {
         }
         onClipboardChanged?()
         let urls = FileClipboard.readFileURLs()
-        guard !urls.isEmpty else { return }
-        pasteCopiedItems(urls, into: directory, in: targetBrowser)
+        if !urls.isEmpty {
+            pasteCopiedItems(urls, into: directory, in: targetBrowser)
+            return
+        }
+        pasteClipboardAsFile(into: directory, in: targetBrowser, onCreated: onClipboardFileCreated)
+    }
+
+    /// 将剪贴板中的位图图片或非空纯文本异步转码并写入目标目录为文件，支持 ⌘Z 移入废纸篓。
+    @discardableResult
+    func pasteClipboardAsFile(
+        into directory: URL,
+        in targetBrowser: BrowserModel? = nil,
+        pasteboard: NSPasteboard = .general,
+        date: Date = .now,
+        reportEmptyContent: Bool = false,
+        onCreated: ((FileEntry, Bool) -> Void)? = nil
+    ) -> Bool {
+        guard let snapshot = FileClipboard.readPasteableSnapshot(from: pasteboard) else {
+            if reportEmptyContent {
+                onClipboardChanged?()
+                presentError("剪贴板中没有可保存的图片或文本内容。")
+            }
+            return false
+        }
+        let browserToRefresh = targetBrowser ?? currentBrowser
+
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                () -> Result<(URL, ClipboardPastePayload), Error>? in
+                guard let payload = snapshot.resolvePayload() else {
+                    return nil
+                }
+                do {
+                    let destination = try ClipboardFileContent.write(
+                        payload,
+                        into: directory,
+                        date: date,
+                        uniqueURL: { baseName, fileExtension, targetDirectory in
+                            Self.uniqueFileURL(baseName: baseName, fileExtension: fileExtension, in: targetDirectory)
+                        }
+                    )
+                    return .success((destination, payload))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+
+            guard let self else { return }
+            switch result {
+            case nil:
+                if reportEmptyContent {
+                    self.onClipboardChanged?()
+                    self.presentError("剪贴板中没有可保存的图片或文本内容。")
+                }
+            case .failure(let error):
+                self.presentError("无法粘贴为文件：\(error.localizedDescription)")
+            case .success((let destination, let payload)):
+                let entry = FileEntry(
+                    url: destination,
+                    name: destination.lastPathComponent,
+                    isDirectory: false,
+                    isPackage: false,
+                    isHidden: destination.lastPathComponent.hasPrefix("."),
+                    fileSize: Int64(payload.byteCount),
+                    modificationDate: .now,
+                    contentType: nil
+                )
+                browserToRefresh.refreshDirectory(directory, selecting: destination)
+                self.undoHistory.push("粘贴为文件") { [weak self] in
+                    self?.discard([destination], in: [directory], browser: browserToRefresh)
+                }
+                onCreated?(entry, payload.shouldBeginInlineRename)
+            }
+        }
+        return true
     }
 
     /// ⌥⌘V：将剪贴板中的文件移动到此处（Finder 规范）。
@@ -1081,7 +1158,7 @@ final class FileActions {
         return result
     }
 
-    static func uniqueFileURL(baseName: String, fileExtension: String, in directory: URL) -> URL {
+    nonisolated static func uniqueFileURL(baseName: String, fileExtension: String, in directory: URL) -> URL {
         let fm = FileManager.default
         var index = 1
         func candidate(_ idx: Int) -> URL {

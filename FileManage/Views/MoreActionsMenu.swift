@@ -47,6 +47,11 @@ struct MoreActionsMenu: View {
             }
             .disabled(!app.clipboard.hasCopiedFiles)
 
+            Button("将剪贴板内容粘贴为文件") {
+                app.pasteClipboardAsFile(in: directory, targetBrowser: browser)
+            }
+            .disabled(!app.clipboard.canPasteAsFile)
+
             Divider()
 
             Button(app.settings.showInspector ? "隐藏简介" : "显示简介") {

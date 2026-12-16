@@ -187,6 +187,7 @@ struct ContentView: View {
             || app.pendingPermanentDelete != nil
             || app.pendingEmptyTrash
             || app.transferManager.conflictResolver.currentConflict != nil
+            || app.errorMessage != nil
     }
 
     private var conflictBinding: Binding<FileConflictResolver.PendingConflict?> {
@@ -275,7 +276,10 @@ struct ContentView: View {
 
         result.cutSelection = { app.cutSelection(from: browser) }
         result.copySelection = { app.copySelection(from: browser) }
-        result.pasteSelection = { app.pasteIntoCurrentDirectory() }
+        result.pasteSelection = {
+            guard !hasActiveOverlay else { return }
+            app.pasteIntoCurrentDirectory()
+        }
         result.moveClipboardHere = { app.moveClipboardIntoCurrentDirectory() }
         result.selectAll = {
             let candidates: [FileEntry]

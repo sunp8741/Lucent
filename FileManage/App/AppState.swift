@@ -64,6 +64,7 @@ final class AppState {
     var renamingEntry: FileEntry? {
         get { renamingContext?.entry }
         set {
+            cancelPendingInlineRename()
             if let newValue {
                 renamingContext = RenamingContext(entry: newValue, targetBrowser: browser)
             } else {
@@ -77,6 +78,8 @@ final class AppState {
 
     @ObservationIgnored private var watcherToken: UUID?
     @ObservationIgnored private var watchedDirectoryPaths: Set<String> = []
+    @ObservationIgnored private var pendingInlineRenameTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingInlineRenameToken: UUID?
 
     init() {
         let settings = AppSettings.shared
@@ -116,6 +119,7 @@ final class AppState {
         }
 
         tabManager.onActiveTabChanged = { [weak self] tab in
+            self?.cancelPendingInlineRename()
             self?.preview.close()
             tab.browser.requestFocusForActiveColumn()
         }
@@ -148,6 +152,7 @@ final class AppState {
 
     func presentCommandPalette() {
         guard !hasBlockingModalSheet else { return }
+        cancelPendingInlineRename()
         if renamingContext != nil {
             renamingContext = nil
             renameErrorMessage = nil
@@ -183,6 +188,7 @@ final class AppState {
 
     /// 开始重命名。若右键的条目属于多选集合，则进入批量重命名。
     func beginRenaming(_ entry: FileEntry, in targetBrowser: BrowserModel? = nil) {
+        cancelPendingInlineRename()
         let target = targetBrowser ?? browser
         let selectedURLs = target.activeSelectionURLs
 
@@ -206,6 +212,7 @@ final class AppState {
 
     @discardableResult
     func commitInlineRename(_ newName: String) -> Bool {
+        cancelPendingInlineRename()
         guard let context = renamingContext else { return true }
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed == context.entry.name {
@@ -228,6 +235,7 @@ final class AppState {
     }
 
     func cancelInlineRename() {
+        cancelPendingInlineRename()
         let target = renamingContext?.targetBrowser
         renamingContext = nil
         renameErrorMessage = nil
@@ -298,19 +306,70 @@ final class AppState {
     func createFile(template: FileTemplate, in directory: URL, targetBrowser: BrowserModel? = nil) {
         let target = targetBrowser ?? browser
         actions.createFile(template: template, in: directory, in: target) { [weak self] entry in
-            guard let self else { return }
-            Task { @MainActor [weak self] in
-                // 等待目录刷新把新文件纳入可见条目后，再挂载行内重命名编辑框以稳定获得焦点。
-                for _ in 0..<30 {
-                    if target.visibleEntries.contains(where: { $0.url.hasSameFileLocation(as: entry.url) }) {
-                        break
-                    }
-                    try? await Task.sleep(for: .milliseconds(15))
+            self?.beginInlineRenameWhenVisible(entry: entry, target: target)
+        }
+    }
+
+    private func cancelPendingInlineRename() {
+        pendingInlineRenameTask?.cancel()
+        pendingInlineRenameTask = nil
+        pendingInlineRenameToken = nil
+    }
+
+    private func isBrowserVisibleInActiveTab(_ target: BrowserModel) -> Bool {
+        let activeTab = tabManager.activeTab
+        if activeTab.isDualPane {
+            return target === activeTab.leftBrowser || target === activeTab.rightBrowser
+        }
+        return target === activeTab.leftBrowser
+    }
+
+    private func isEntryCurrentlyVisible(_ entry: FileEntry, in target: BrowserModel) -> Bool {
+        if target.viewMode == .gallery {
+            let inColumn = target.activeColumn?.entries.contains { $0.url.hasSameFileLocation(as: entry.url) } ?? false
+            let isSelected = target.activeSelection?.url.hasSameFileLocation(as: entry.url) ?? false
+            return inColumn && isSelected
+        }
+        return target.visibleEntries.contains { $0.url.hasSameFileLocation(as: entry.url) }
+            || (target.activeColumn?.entries.contains { $0.url.hasSameFileLocation(as: entry.url) } ?? false)
+    }
+
+    private func beginInlineRenameWhenVisible(entry: FileEntry, target: BrowserModel) {
+        cancelPendingInlineRename()
+        let token = UUID()
+        pendingInlineRenameToken = token
+        pendingInlineRenameTask = Task { @MainActor [weak self] in
+            defer {
+                if let self, self.pendingInlineRenameToken == token {
+                    self.pendingInlineRenameTask = nil
+                    self.pendingInlineRenameToken = nil
                 }
-                guard let self else { return }
-                self.renameErrorMessage = nil
-                self.renamingContext = RenamingContext(entry: entry, targetBrowser: target)
             }
+            // 等待目录刷新把新文件纳入可见条目后，再挂载行内重命名编辑框以稳定获得焦点。
+            let targetDirectory = entry.url.deletingLastPathComponent()
+            var becameVisible = false
+            for _ in 0..<30 {
+                guard !Task.isCancelled else { return }
+                if let self, self.isEntryCurrentlyVisible(entry, in: target) {
+                    becameVisible = true
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(15))
+            }
+            guard let self,
+                  !Task.isCancelled,
+                  self.pendingInlineRenameToken == token,
+                  becameVisible,
+                  self.renamingContext == nil,
+                  !(NSApp.keyWindow?.firstResponder is NSTextView),
+                  !self.hasBlockingModalSheet,
+                  !self.isCommandPalettePresented,
+                  self.isBrowserVisibleInActiveTab(target),
+                  target.activeDirectory?.hasSameFileLocation(as: targetDirectory) == true,
+                  self.isEntryCurrentlyVisible(entry, in: target)
+            else { return }
+            self.renameErrorMessage = nil
+            self.renamingContext = RenamingContext(entry: entry, targetBrowser: target)
         }
     }
 
@@ -346,9 +405,26 @@ final class AppState {
         actions.copyItems(urls)
     }
 
+    func paste(into directory: URL, targetBrowser: BrowserModel? = nil) {
+        let target = targetBrowser ?? browser
+        actions.paste(into: directory, in: target) { [weak self] entry, shouldRename in
+            guard shouldRename else { return }
+            self?.beginInlineRenameWhenVisible(entry: entry, target: target)
+        }
+    }
+
     func pasteIntoCurrentDirectory() {
         guard let directory = browser.activeDirectory else { return }
-        actions.paste(into: directory, in: browser)
+        paste(into: directory, targetBrowser: browser)
+    }
+
+    func pasteClipboardAsFile(in directory: URL? = nil, targetBrowser: BrowserModel? = nil) {
+        let target = targetBrowser ?? browser
+        guard let targetDirectory = directory ?? target.activeDirectory else { return }
+        actions.pasteClipboardAsFile(into: targetDirectory, in: target, reportEmptyContent: true) { [weak self] entry, shouldRename in
+            guard shouldRename else { return }
+            self?.beginInlineRenameWhenVisible(entry: entry, target: target)
+        }
     }
 
     func moveClipboardIntoCurrentDirectory() {

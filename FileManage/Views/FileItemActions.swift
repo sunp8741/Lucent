@@ -177,10 +177,15 @@ struct DirectoryBackgroundMenu: View {
         if app.clipboard.hasCopiedFiles {
             Divider()
             Button("粘贴") {
-                app.actions.paste(into: directory, in: browser)
+                app.paste(into: directory, targetBrowser: browser)
             }
             Button("将项目移动到此处") {
                 app.actions.moveClipboardItems(into: directory, in: browser)
+            }
+        } else if app.clipboard.canPasteAsFile {
+            Divider()
+            Button("将剪贴板内容粘贴为文件") {
+                app.pasteClipboardAsFile(in: directory, targetBrowser: browser)
             }
         }
 
