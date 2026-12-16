@@ -179,10 +179,13 @@ final class AppSettings {
         static let showInspector = "settings.showInspector"
         static let showSidebarTags = "settings.showSidebarTags"
         static let workspaces = "settings.workspaces"
+        static let directoryVisits = "settings.directoryVisits"
+        static let commandPaletteShortcut = "settings.commandPaletteShortcut"
     }
 
     static let maxDirectoryStates = 500
     static let maxRecentPaths = 15
+    static let maxDirectoryVisits = 120
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -296,6 +299,17 @@ final class AppSettings {
         didSet { saveJSON(workspaces, forKey: Keys.workspaces) }
     }
 
+    var directoryVisits: [DirectoryVisitRecord] {
+        didSet { saveJSON(directoryVisits, forKey: Keys.directoryVisits) }
+    }
+
+    var commandPaletteShortcut: KeyboardShortcutBinding {
+        didSet { saveJSON(commandPaletteShortcut, forKey: Keys.commandPaletteShortcut) }
+    }
+
+    /// 仅内存运行时状态：设置页正在录制快捷键时置为 true，防止触发全局快速跳转面板。
+    var isRecordingShortcut: Bool = false
+
     /// 每个目录记住的视图与排序。刻意不加观察：读写由 BrowserModel 主动触发，
     /// 否则另一栏或另一窗口的写入会连带重绘本栏。
     @ObservationIgnored private var directoryStates: [String: DirectoryViewState]
@@ -315,7 +329,8 @@ final class AppSettings {
         self.openCommands = Self.loadJSON([OpenCommand].self, from: defaults, forKey: Keys.openCommands) ?? []
         self.returnKeyAction = ReturnKeyAction(rawValue: defaults.string(forKey: Keys.returnKeyAction) ?? "") ?? .open
         self.defaultTerminalBundleID = defaults.string(forKey: Keys.defaultTerminalBundleID) ?? ""
-        self.recentPaths = defaults.stringArray(forKey: Keys.recentPaths) ?? []
+        let loadedRecentPaths = defaults.stringArray(forKey: Keys.recentPaths) ?? []
+        self.recentPaths = loadedRecentPaths
         self.alwaysShowTabBar = defaults.object(forKey: Keys.alwaysShowTabBar) as? Bool ?? false
         self.showAlternatingRows = defaults.object(forKey: Keys.showAlternatingRows) as? Bool ?? false
         self.dateFormatStyle = DateFormatStyle(rawValue: defaults.string(forKey: Keys.dateFormatStyle) ?? "") ?? .relative
@@ -324,6 +339,29 @@ final class AppSettings {
         self.showInspector = defaults.object(forKey: Keys.showInspector) as? Bool ?? false
         self.showSidebarTags = defaults.object(forKey: Keys.showSidebarTags) as? Bool ?? true
         self.workspaces = Self.loadJSON([WorkspacePreset].self, from: defaults, forKey: Keys.workspaces) ?? []
+
+        if let storedVisits = Self.loadJSON([DirectoryVisitRecord].self, from: defaults, forKey: Keys.directoryVisits) {
+            self.directoryVisits = storedVisits
+        } else if defaults.object(forKey: Keys.directoryVisits) == nil, !loadedRecentPaths.isEmpty {
+            let migrated = Self.migrateRecentPathsToDirectoryVisits(loadedRecentPaths, now: .now)
+            self.directoryVisits = migrated
+            if let data = try? JSONEncoder().encode(migrated) {
+                defaults.set(data, forKey: Keys.directoryVisits)
+            }
+        } else {
+            self.directoryVisits = []
+        }
+
+        if let storedShortcut = Self.loadJSON(
+            KeyboardShortcutBinding.self,
+            from: defaults,
+            forKey: Keys.commandPaletteShortcut
+        ), storedShortcut.isValid {
+            self.commandPaletteShortcut = storedShortcut
+        } else {
+            self.commandPaletteShortcut = .defaultCommandPalette
+        }
+
         self.directoryStates = Self.loadJSON(
             [String: DirectoryViewState].self,
             from: defaults,
@@ -410,7 +448,7 @@ final class AppSettings {
         favoriteLocations.insert(item, at: toIndex)
     }
 
-    // MARK: - Recent paths
+    // MARK: - Recent paths & Frecency visits
 
     func recordRecentPath(_ path: String) {
         let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
@@ -419,6 +457,52 @@ final class AppSettings {
         if recentPaths.count > Self.maxRecentPaths {
             recentPaths.removeLast(recentPaths.count - Self.maxRecentPaths)
         }
+    }
+
+    func recordDirectoryVisit(_ path: String, at now: Date = .now) {
+        let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+        var updated = directoryVisits
+        if let index = updated.firstIndex(where: { $0.path == standardized }) {
+            updated[index].visitCount += 1
+            updated[index].lastVisitedAt = now
+        } else {
+            updated.append(DirectoryVisitRecord(path: standardized, visitCount: 1, lastVisitedAt: now))
+        }
+
+        if updated.count > Self.maxDirectoryVisits {
+            updated.sort { DirectoryVisitRecord.isHigherRanked($0, $1, at: now) }
+            updated = Array(updated.prefix(Self.maxDirectoryVisits))
+        }
+
+        directoryVisits = updated
+        recordRecentPath(standardized)
+    }
+
+    func removeDirectoryVisit(_ path: String) {
+        let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+        directoryVisits.removeAll { $0.path == standardized }
+    }
+
+    func resetCommandPaletteShortcut() {
+        commandPaletteShortcut = .defaultCommandPalette
+    }
+
+    private static func migrateRecentPathsToDirectoryVisits(
+        _ paths: [String],
+        now: Date
+    ) -> [DirectoryVisitRecord] {
+        var seen = Set<String>()
+        var records: [DirectoryVisitRecord] = []
+        for (index, rawPath) in paths.enumerated() {
+            let standardized = URL(fileURLWithPath: rawPath).standardizedFileURL.path
+            guard !standardized.isEmpty, seen.insert(standardized).inserted else { continue }
+            let timestamp = now.addingTimeInterval(-Double(index) * 60)
+            records.append(DirectoryVisitRecord(path: standardized, visitCount: 1, lastVisitedAt: timestamp))
+            if records.count >= maxDirectoryVisits {
+                break
+            }
+        }
+        return records
     }
 
     // MARK: - Workspaces

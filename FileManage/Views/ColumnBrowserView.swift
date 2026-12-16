@@ -49,7 +49,7 @@ struct ColumnBrowserView: View {
             }
             .onChange(of: focusedColumnID) { _, newValue in
                 guard let newValue else { return }
-                browser.activeColumnID = newValue
+                browser.setActiveColumn(newValue)
             }
             .onChange(of: browser.focusRequest) { _, request in
                 guard let request else { return }
@@ -89,7 +89,7 @@ struct ColumnBrowserView: View {
             guard index > 0 else { return }
             let target = browser.columns[index - 1]
             focusedColumnID = target.id
-            browser.activeColumnID = target.id
+            browser.setActiveColumn(target.id)
             withAnimation(.snappy(duration: 0.2)) {
                 proxy.scrollTo(target.id, anchor: .leading)
             }
@@ -108,7 +108,7 @@ struct ColumnBrowserView: View {
             }
 
             focusedColumnID = target.id
-            browser.activeColumnID = target.id
+            browser.setActiveColumn(target.id)
             withAnimation(.snappy(duration: 0.2)) {
                 proxy.scrollTo(target.id, anchor: .trailing)
             }

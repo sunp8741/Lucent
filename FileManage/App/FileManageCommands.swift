@@ -34,6 +34,7 @@ struct BrowserCommandActions {
     var goForward: () -> Void = {}
     var goUp: () -> Void = {}
     var goToFolder: () -> Void = {}
+    var toggleCommandPalette: () -> Void = {}
     var editLocation: () -> Void = {}
     var goHome: () -> Void = {}
     var goDesktop: () -> Void = {}
@@ -227,15 +228,28 @@ struct FileManageCommands: Commands {
                 .disabled(!hasSelection)
 
             Divider()
-            Button("移到废纸篓") { actions?.moveSelectionToTrash() }
-                .keyboardShortcut(.delete, modifiers: [.command])
-                .disabled(!hasSelection)
-            Button("立即删除…") { actions?.deleteSelectionImmediately() }
-                .keyboardShortcut(.delete, modifiers: [.command, .option])
-                .disabled(!hasSelection)
+            Button("移到废纸篓") {
+                guard !isEditingText() else { return }
+                actions?.moveSelectionToTrash()
+            }
+            .keyboardShortcut(.delete, modifiers: [.command])
+            .disabled(!hasSelection)
+            Button("立即删除…") {
+                guard !isEditingText() else { return }
+                actions?.deleteSelectionImmediately()
+            }
+            .keyboardShortcut(.delete, modifiers: [.command, .option])
+            .disabled(!hasSelection)
         }
 
         CommandMenu("前往") {
+            let paletteShortcut = AppSettings.shared.commandPaletteShortcut
+            Button("快速跳转…") { actions?.toggleCommandPalette() }
+                .keyboardShortcut(paletteShortcut.swiftUIKeyEquivalent, modifiers: paletteShortcut.swiftUIModifiers)
+                .disabled(actions == nil)
+
+            Divider()
+
             Button("后退") { actions?.goBack() }
                 .keyboardShortcut("[", modifiers: [.command])
                 .disabled(!(actions?.canGoBack ?? false))

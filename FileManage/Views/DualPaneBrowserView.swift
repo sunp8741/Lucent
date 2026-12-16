@@ -106,7 +106,6 @@ private struct PaneView: View {
                 ) { url in
                     makeActive()
                     browser.navigate(to: url)
-                    app.settings.recordRecentPath(url.standardizedFileURL.path)
                 }
 
                 if currentDirectory.path != "/" {

@@ -493,40 +493,6 @@ private struct ActionsAndMenuSettingsPane: View {
 // MARK: - 5. 快捷键与关于
 
 private struct ShortcutsAndAboutPane: View {
-    private struct ShortcutItem: Identifiable {
-        let id = UUID()
-        let title: String
-        let keys: String
-    }
-
-    private let navigationShortcuts: [ShortcutItem] = [
-        .init(title: "后退 / 前进", keys: "⌘[  /  ⌘]"),
-        .init(title: "上级目录", keys: "⌘↑"),
-        .init(title: "前往文件夹", keys: "⌘⇧G"),
-        .init(title: "编辑路径栏", keys: "⌘L"),
-        .init(title: "主目录 / 桌面 / 文稿 / 下载 / 应用", keys: "⌘⇧H / D / O / ⌥⌘L / ⌘⇧A"),
-        .init(title: "显示 / 隐藏隐藏文件", keys: "⌘⇧.")
-    ]
-
-    private let workspaceShortcuts: [ShortcutItem] = [
-        .init(title: "新建 / 关闭标签页", keys: "⌘T  /  ⌘W"),
-        .init(title: "切换上 / 下一个标签页", keys: "⌘⇧[  /  ⌘⇧]"),
-        .init(title: "开启 / 关闭双栏模式", keys: "⌥⌘D"),
-        .init(title: "双栏间切换焦点", keys: "Tab"),
-        .init(title: "图标 / 列表 / 分栏 / 画廊视图", keys: "⌥⌘1 ~ ⌥⌘4"),
-        .init(title: "聚焦搜索", keys: "⌘F")
-    ]
-
-    private let fileShortcuts: [ShortcutItem] = [
-        .init(title: "快速查看", keys: "Space"),
-        .init(title: "显示 / 隐藏简介检查器", keys: "⌘I"),
-        .init(title: "拷贝 / 剪切 / 粘贴", keys: "⌘C  /  ⌘X  /  ⌘V"),
-        .init(title: "将剪贴板项目移动到此处", keys: "⌥⌘V"),
-        .init(title: "拷贝路径", keys: "⌥⌘C"),
-        .init(title: "移到废纸篓 / 立即删除", keys: "⌘⌫  /  ⌥⌘⌫"),
-        .init(title: "撤销文件操作", keys: "⌘Z")
-    ]
-
     private var appVersion: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
@@ -556,20 +522,24 @@ private struct ShortcutsAndAboutPane: View {
                 .padding(.vertical, 4)
             }
 
-            shortcutSection("导航", items: navigationShortcuts)
-            shortcutSection("标签页、双栏与视图", items: workspaceShortcuts)
-            shortcutSection("文件操作", items: fileShortcuts)
+            Section("全局快速跳转") {
+                ShortcutRecorderView()
+            }
+
+            ForEach(BuiltInShortcutCatalog.Group.allCases) { group in
+                shortcutSection(group.title, entries: BuiltInShortcutCatalog.entries(in: group))
+            }
         }
         .formStyle(.grouped)
     }
 
-    private func shortcutSection(_ title: String, items: [ShortcutItem]) -> some View {
+    private func shortcutSection(_ title: String, entries: [BuiltInShortcutCatalog.Entry]) -> some View {
         Section(title) {
-            ForEach(items) { item in
+            ForEach(entries) { entry in
                 HStack {
-                    Text(item.title)
+                    Text(entry.title)
                     Spacer()
-                    Text(item.keys)
+                    Text(entry.displayKeys)
                         .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 7)

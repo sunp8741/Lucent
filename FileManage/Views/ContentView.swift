@@ -38,6 +38,13 @@ struct ContentView: View {
             DetailView()
         }
         .focusedSceneValue(\.browserActions, commandActions)
+        .background(
+            CommandPaletteWindowMonitor(app: app)
+                .frame(width: 0, height: 0)
+        )
+        .overlay {
+            CommandPaletteOverlay()
+        }
         .sheet(item: $app.batchRenamingContext) { context in
             BatchRenameSheet(entries: context.entries) { rule in
                 try app.actions.renameBatch(context.entries, using: rule, in: context.targetBrowser)
@@ -86,14 +93,14 @@ struct ContentView: View {
             )
         }
         .onKeyPress(KeyEquivalent("w"), phases: .down) { press in
-            guard press.modifiers == .command else { return .ignored }
+            guard !hasActiveOverlay, press.modifiers == .command else { return .ignored }
             if app.tabManager.canCloseActiveTab {
                 app.closeCurrentTab()
             }
             return .handled
         }
         .onKeyPress(KeyEquivalent("d"), phases: .down) { press in
-            guard press.modifiers == [.command, .option] else { return .ignored }
+            guard !hasActiveOverlay, press.modifiers == [.command, .option] else { return .ignored }
             app.tabManager.activeTab.toggleDualPane()
             return .handled
         }
@@ -109,7 +116,8 @@ struct ContentView: View {
             return .handled
         }
         .onKeyPress(.escape, phases: .down) { _ in
-            guard app.renamingContext == nil,
+            guard !app.isCommandPalettePresented,
+                  app.renamingContext == nil,
                   !(NSApp.keyWindow?.firstResponder is NSTextView)
             else { return .ignored }
             return app.cancelCutIfNeeded() ? .handled : .ignored
@@ -170,7 +178,8 @@ struct ContentView: View {
     }
 
     private var hasActiveOverlay: Bool {
-        app.renamingContext != nil
+        app.isCommandPalettePresented
+            || app.renamingContext != nil
             || app.batchRenamingContext != nil
             || app.isGoToFolderPresented
             || app.isSaveWorkspacePresented
@@ -312,6 +321,7 @@ struct ContentView: View {
         result.goForward = { browser.goForward() }
         result.goUp = { browser.focusPreviousColumn() }
         result.goToFolder = { app.presentGoToFolder() }
+        result.toggleCommandPalette = { app.toggleCommandPalette() }
         result.editLocation = { app.requestPathBarEdit() }
 
         let fm = FileManager.default

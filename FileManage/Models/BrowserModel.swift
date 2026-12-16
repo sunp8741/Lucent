@@ -16,6 +16,8 @@ final class BrowserModel {
         /// 一次性请求：视图需要把该条目滚动到可见区域（例如“在访达中显示”之后）。
         var scrollRequest: URL?
         var loadGeneration = 0
+        /// 分栏视图中该子列是否已记入高频访问，避免在父子列间反复点击虚增计数。
+        var hasRecordedVisit = false
 
         init(url: URL) {
             self.id = UUID()
@@ -129,7 +131,12 @@ final class BrowserModel {
 
     // MARK: - Navigation
 
-    func navigate(to url: URL, recordHistory: Bool = true, selecting: URL? = nil) {
+    func navigate(
+        to url: URL,
+        recordHistory: Bool = true,
+        selecting: URL? = nil,
+        recordVisit: Bool = true
+    ) {
         let target = url.standardizedFileURL
 
         if recordHistory {
@@ -147,6 +154,9 @@ final class BrowserModel {
             }
             history.append(target)
             historyIndex = history.count - 1
+            if recordVisit {
+                settings.recordDirectoryVisit(target.path)
+            }
         }
 
         rootURL = target
@@ -445,14 +455,24 @@ final class BrowserModel {
 
     // MARK: - Column selection
 
+    /// 切换当前活动列；分栏视图中首次将焦点切入子列（`index > 0`）时记录一次访问，父子列间反复切换不虚增计数。
+    func setActiveColumn(_ id: UUID) {
+        guard let index = columns.firstIndex(where: { $0.id == id }) else { return }
+        activeColumnID = id
+        if viewMode == .columns, index > 0, !columns[index].hasRecordedVisit {
+            columns[index].hasRecordedVisit = true
+            settings.recordDirectoryVisit(columns[index].url.path)
+        }
+    }
+
     /// 用户在某列中选择了一项或多项：更新选择、截断更深列，并在只选中一个目录时展开下一列。
     func updateSelection(_ selection: Set<URL>, in columnID: UUID) {
         guard let index = columns.firstIndex(where: { $0.id == columnID }) else { return }
 
-        activeColumnID = columnID
-
         // 忽略空集合：List 在数据刷新/失焦时会回写空值，但访达式浏览不需要“点空白清空选中”。
         guard !selection.isEmpty else { return }
+
+        setActiveColumn(columnID)
 
         if columns[index].selection == selection {
             return

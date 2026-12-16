@@ -32,8 +32,8 @@ final class TabManager {
     }
 
     @discardableResult
-    func newTab(url: URL, selectImmediately: Bool = true) -> TabItem {
-        let newTab = TabItem(url: url)
+    func newTab(url: URL, selectImmediately: Bool = true, recordVisit: Bool = false) -> TabItem {
+        let newTab = TabItem(url: url, recordVisit: recordVisit)
         tabs.append(newTab)
         if selectImmediately {
             activeTabID = newTab.id
@@ -127,7 +127,7 @@ final class TabManager {
         var restored: [TabItem] = []
         for snap in preset.tabs {
             let leftURL = resolveDir(snap.leftPath)
-            let tab = TabItem(url: leftURL)
+            let tab = TabItem(url: leftURL, recordVisit: false)
             tab.leftBrowser.setSortKey(snap.leftSort.key)
             tab.leftBrowser.setSortAscending(snap.leftSort.ascending)
             if snap.isDualPane {
@@ -136,7 +136,7 @@ final class TabManager {
                 let leftMode: ViewMode = snap.leftViewMode == .columns ? .list : snap.leftViewMode
                 tab.leftBrowser.setViewMode(leftMode)
                 let rightURL = resolveDir(snap.rightPath)
-                tab.rightBrowser.navigate(to: rightURL)
+                tab.rightBrowser.navigate(to: rightURL, recordVisit: false)
                 if let rSort = snap.rightSort {
                     tab.rightBrowser.setSortKey(rSort.key)
                     tab.rightBrowser.setSortAscending(rSort.ascending)

@@ -53,6 +53,10 @@ final class AppState {
     var browsingArchiveEntry: FileEntry?
     /// 是否弹出「保存当前工作区」对话框。
     var isSaveWorkspacePresented = false
+    /// 是否展示全局快速跳转面板（Command Palette）。
+    var isCommandPalettePresented = false
+    /// 每次打开快速跳转面板递增，确保关闭动画期间快速重开时重建全新卡片状态。
+    var commandPalettePresentationID = 0
     /// 递增以请求底部地址栏进入编辑模式并全选。
     var pathBarEditRequestToken = 0
     /// 行内重命名校验失败提示（用于保持可编辑态或反馈错误）。
@@ -119,7 +123,47 @@ final class AppState {
 
     func createNewTab(url: URL? = nil) {
         let target = url ?? settings.resolvedNewTabURL
-        tabManager.newTab(url: target)
+        tabManager.newTab(url: target, recordVisit: url != nil)
+    }
+
+    /// 当前是否存在会阻断全局快速跳转面板呼出的模态弹窗或警告框。
+    var hasBlockingModalSheet: Bool {
+        batchRenamingContext != nil
+            || isGoToFolderPresented
+            || isSaveWorkspacePresented
+            || browsingArchiveEntry != nil
+            || pendingPermanentDelete != nil
+            || pendingEmptyTrash
+            || transferManager.conflictResolver.currentConflict != nil
+            || errorMessage != nil
+    }
+
+    func toggleCommandPalette() {
+        if isCommandPalettePresented {
+            dismissCommandPalette(restoreFocus: true)
+        } else {
+            presentCommandPalette()
+        }
+    }
+
+    func presentCommandPalette() {
+        guard !hasBlockingModalSheet else { return }
+        if renamingContext != nil {
+            renamingContext = nil
+            renameErrorMessage = nil
+        }
+        commandPalettePresentationID &+= 1
+        isCommandPalettePresented = true
+    }
+
+    func dismissCommandPalette(restoreFocus: Bool = true) {
+        guard isCommandPalettePresented else { return }
+        isCommandPalettePresented = false
+        if restoreFocus {
+            DispatchQueue.main.async { [weak self] in
+                self?.browser.requestFocusForActiveColumn()
+            }
+        }
     }
 
     func closeCurrentTab() {
@@ -249,7 +293,6 @@ final class AppState {
 
     func navigateToFolder(_ url: URL) {
         browser.navigate(to: url)
-        settings.recordRecentPath(url.standardizedFileURL.path)
     }
 
     func createFile(template: FileTemplate, in directory: URL, targetBrowser: BrowserModel? = nil) {
@@ -280,7 +323,7 @@ final class AppState {
                 for paneBrowser in [tab.leftBrowser, tab.rightBrowser] {
                     if let current = paneBrowser.activeDirectory ?? paneBrowser.rootURL,
                        FileTransferEngine.isSelfOrDescendant(source: volumeURL, destinationDirectory: current) {
-                        paneBrowser.navigate(to: home)
+                        paneBrowser.navigate(to: home, recordVisit: false)
                     }
                 }
             }

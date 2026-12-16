@@ -25,7 +25,7 @@ final class TabItem: Identifiable {
                 leftBrowser.collapseToActiveColumn()
                 if rightBrowser.rootURL == nil {
                     let initialURL = leftBrowser.activeDirectory ?? leftBrowser.rootURL ?? FileManager.default.homeDirectoryForCurrentUser
-                    rightBrowser.navigate(to: initialURL)
+                    rightBrowser.navigate(to: initialURL, recordVisit: false)
                 }
                 if rightBrowser.viewMode == .columns {
                     rightBrowser.setViewMode(.list)
@@ -48,12 +48,18 @@ final class TabItem: Identifiable {
         return leftBrowser
     }
 
-    init(url: URL, loader: DirectoryLoader = .shared) {
+    init(
+        url: URL,
+        loader: DirectoryLoader = .shared,
+        settings: AppSettings? = nil,
+        recordVisit: Bool = false
+    ) {
+        let resolvedSettings = settings ?? .shared
         self.id = UUID()
-        let left = BrowserModel(loader: loader)
-        left.navigate(to: url)
+        let left = BrowserModel(loader: loader, settings: resolvedSettings)
+        left.navigate(to: url, recordVisit: recordVisit)
         self.leftBrowser = left
-        self.rightBrowser = BrowserModel(loader: loader)
+        self.rightBrowser = BrowserModel(loader: loader, settings: resolvedSettings)
     }
 
     func toggleDualPane() {
