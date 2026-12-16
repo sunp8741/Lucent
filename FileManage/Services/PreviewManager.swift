@@ -23,6 +23,7 @@ final class PreviewManager: NSObject, NSWindowDelegate {
 
     var isVisible: Bool { panel?.isVisible ?? false }
     var isOpen: Bool { isVisible }
+    var currentEntry: FileEntry? { session.entry }
 
     func toggle(entry: FileEntry) {
         if isVisible,

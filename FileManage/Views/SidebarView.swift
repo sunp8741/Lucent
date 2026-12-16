@@ -217,11 +217,19 @@ struct SidebarView: View {
         let emphasized = selection == volume.id && isListFocused && appearsActive
 
         return HStack(spacing: 6) {
-            Label(volume.name, systemImage: volume.symbolName)
-                .foregroundStyle(Color.rowText(emphasized: emphasized))
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 4)
+            HStack(spacing: 0) {
+                Label(volume.name, systemImage: volume.symbolName)
+                    .foregroundStyle(Color.rowText(emphasized: emphasized))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 4)
+            }
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    onOpen(volume.url)
+                }
+            )
             if volume.isEjectable {
                 Button {
                     onEjectVolume(volume)
@@ -233,16 +241,21 @@ struct SidebarView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("推出“\(volume.name)”")
+                .help(volume.isNetwork ? "断开连接“\(volume.name)”" : "推出“\(volume.name)”")
             }
         }
         .tag(volume.id)
-        .contentShape(Rectangle())
-        .simultaneousGesture(
-            TapGesture().onEnded {
+        .contextMenu {
+            Button("打开") {
                 onOpen(volume.url)
             }
-        )
+            if volume.isEjectable {
+                Divider()
+                Button(volume.isNetwork ? "断开连接" : "推出") {
+                    onEjectVolume(volume)
+                }
+            }
+        }
     }
 
     private func handleFavoriteDrop(_ providers: [NSItemProvider], before targetPath: String?) -> Bool {

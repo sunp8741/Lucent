@@ -132,6 +132,20 @@ struct FavoriteLocation: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// 「连接服务器」弹窗中的个人收藏服务器（仅保存脱敏后的规范化地址，绝不含密码）。
+struct ServerBookmark: Codable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    var address: String
+    var addedAt: Date
+}
+
+/// 「连接服务器」弹窗中的最近成功连接记录（仅保存脱敏后的规范化地址，绝不含密码）。
+struct RecentServer: Codable, Identifiable, Hashable, Sendable {
+    var id: String { address }
+    let address: String
+    let lastConnectedAt: Date
+}
+
 /// 可配置的外部打开命令，例如名称「VS Code」、命令「code .」。
 struct OpenCommand: Codable, Identifiable, Hashable, Sendable {
     var id: UUID
@@ -181,11 +195,14 @@ final class AppSettings {
         static let workspaces = "settings.workspaces"
         static let directoryVisits = "settings.directoryVisits"
         static let commandPaletteShortcut = "settings.commandPaletteShortcut"
+        static let favoriteServers = "settings.favoriteServers"
+        static let recentServers = "settings.recentServers"
     }
 
     static let maxDirectoryStates = 500
     static let maxRecentPaths = 15
     static let maxDirectoryVisits = 120
+    static let maxRecentServers = 20
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -249,6 +266,14 @@ final class AppSettings {
 
     var favoriteLocations: [FavoriteLocation] {
         didSet { saveJSON(favoriteLocations, forKey: Keys.favoriteLocations) }
+    }
+
+    var favoriteServers: [ServerBookmark] {
+        didSet { saveJSON(favoriteServers, forKey: Keys.favoriteServers) }
+    }
+
+    var recentServers: [RecentServer] {
+        didSet { saveJSON(recentServers, forKey: Keys.recentServers) }
     }
 
     var openCommands: [OpenCommand] {
@@ -326,6 +351,20 @@ final class AppSettings {
         self.hiddenSidebarItemIDs = Set(defaults.stringArray(forKey: Keys.hiddenSidebarItems) ?? [])
         self.contextMenuItems = Self.loadContextMenuItems(from: defaults)
         self.favoriteLocations = Self.loadJSON([FavoriteLocation].self, from: defaults, forKey: Keys.favoriteLocations) ?? []
+        let rawFavoriteServers = Self.loadJSON([ServerBookmark].self, from: defaults, forKey: Keys.favoriteServers) ?? []
+        let sanitizedFavoriteServers = Self.sanitizeFavoriteServers(rawFavoriteServers)
+        self.favoriteServers = sanitizedFavoriteServers
+        if sanitizedFavoriteServers != rawFavoriteServers,
+           let data = try? JSONEncoder().encode(sanitizedFavoriteServers) {
+            defaults.set(data, forKey: Keys.favoriteServers)
+        }
+        let rawRecentServers = Self.loadJSON([RecentServer].self, from: defaults, forKey: Keys.recentServers) ?? []
+        let sanitizedRecentServers = Self.sanitizeRecentServers(rawRecentServers)
+        self.recentServers = sanitizedRecentServers
+        if sanitizedRecentServers != rawRecentServers,
+           let data = try? JSONEncoder().encode(sanitizedRecentServers) {
+            defaults.set(data, forKey: Keys.recentServers)
+        }
         self.openCommands = Self.loadJSON([OpenCommand].self, from: defaults, forKey: Keys.openCommands) ?? []
         self.returnKeyAction = ReturnKeyAction(rawValue: defaults.string(forKey: Keys.returnKeyAction) ?? "") ?? .open
         self.defaultTerminalBundleID = defaults.string(forKey: Keys.defaultTerminalBundleID) ?? ""
@@ -446,6 +485,76 @@ final class AppSettings {
         else { return }
         let item = favoriteLocations.remove(at: fromIndex)
         favoriteLocations.insert(item, at: toIndex)
+    }
+
+    // MARK: - Favorite & Recent Servers
+
+    @discardableResult
+    func addFavoriteServer(_ rawAddress: String) -> ServerBookmark? {
+        guard case .success(let parsed) = ServerAddress.parse(rawAddress) else { return nil }
+        if let existing = favoriteServers.first(where: {
+            ServerAddress.canonicalKey(for: $0.address) == parsed.canonicalKey
+        }) {
+            return existing
+        }
+        let bookmark = ServerBookmark(id: UUID(), address: parsed.sanitizedDisplayAddress, addedAt: .now)
+        favoriteServers.append(bookmark)
+        return bookmark
+    }
+
+    func removeFavoriteServer(id: UUID) {
+        favoriteServers.removeAll { $0.id == id }
+    }
+
+    func clearFavoriteServers() {
+        favoriteServers = []
+    }
+
+    func isFavoriteServer(_ rawAddress: String) -> Bool {
+        guard let key = ServerAddress.canonicalKey(for: rawAddress) else { return false }
+        return favoriteServers.contains { ServerAddress.canonicalKey(for: $0.address) == key }
+    }
+
+    func recordRecentServer(_ rawAddress: String) {
+        guard case .success(let parsed) = ServerAddress.parse(rawAddress) else { return }
+        var updated = recentServers.filter {
+            ServerAddress.canonicalKey(for: $0.address) != parsed.canonicalKey
+        }
+        updated.insert(RecentServer(address: parsed.sanitizedDisplayAddress, lastConnectedAt: .now), at: 0)
+        if updated.count > Self.maxRecentServers {
+            updated.removeLast(updated.count - Self.maxRecentServers)
+        }
+        recentServers = updated
+    }
+
+    func clearRecentServers() {
+        recentServers = []
+    }
+
+    private static func sanitizeFavoriteServers(_ items: [ServerBookmark]) -> [ServerBookmark] {
+        var seen = Set<String>()
+        var result: [ServerBookmark] = []
+        for item in items {
+            guard case .success(let parsed) = ServerAddress.parse(item.address) else { continue }
+            guard seen.insert(parsed.canonicalKey).inserted else { continue }
+            result.append(ServerBookmark(id: item.id, address: parsed.sanitizedDisplayAddress, addedAt: item.addedAt))
+        }
+        return result
+    }
+
+    private static func sanitizeRecentServers(_ items: [RecentServer]) -> [RecentServer] {
+        let sorted = items.sorted { $0.lastConnectedAt > $1.lastConnectedAt }
+        var seen = Set<String>()
+        var result: [RecentServer] = []
+        for item in sorted {
+            guard case .success(let parsed) = ServerAddress.parse(item.address) else { continue }
+            guard seen.insert(parsed.canonicalKey).inserted else { continue }
+            result.append(RecentServer(address: parsed.sanitizedDisplayAddress, lastConnectedAt: item.lastConnectedAt))
+            if result.count >= maxRecentServers {
+                break
+            }
+        }
+        return result
     }
 
     // MARK: - Recent paths & Frecency visits

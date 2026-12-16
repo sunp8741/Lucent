@@ -12,6 +12,7 @@ struct ContentView: View {
             SidebarView(
                 selection: $sidebarSelection,
                 onOpen: { url in
+                    guard !app.isEjectingVolume(url) else { return }
                     app.browser.navigate(to: url)
                 },
                 onEjectVolume: { volume in
@@ -65,6 +66,22 @@ struct ContentView: View {
             ) { url in
                 app.navigateToFolder(url)
             }
+        }
+        .sheet(
+            isPresented: $app.isConnectToServerPresented,
+            onDismiss: {
+                app.flushPendingConnectNotice()
+            }
+        ) {
+            ConnectToServerSheet(
+                settings: app.settings,
+                onDidConnect: { outcome in
+                    app.handleConnectedServer(outcome)
+                },
+                onDismiss: {
+                    app.isConnectToServerPresented = false
+                }
+            )
         }
         .sheet(isPresented: $app.isSaveWorkspacePresented) {
             SaveWorkspaceSheet(
@@ -182,6 +199,7 @@ struct ContentView: View {
             || app.renamingContext != nil
             || app.batchRenamingContext != nil
             || app.isGoToFolderPresented
+            || app.isConnectToServerPresented
             || app.isSaveWorkspacePresented
             || app.browsingArchiveEntry != nil
             || app.pendingPermanentDelete != nil
@@ -327,6 +345,7 @@ struct ContentView: View {
         result.goToFolder = { app.presentGoToFolder() }
         result.toggleCommandPalette = { app.toggleCommandPalette() }
         result.editLocation = { app.requestPathBarEdit() }
+        result.connectToServer = { app.presentConnectToServer() }
 
         let fm = FileManager.default
         result.goHome = {

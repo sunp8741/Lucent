@@ -273,9 +273,14 @@ final class FileActions {
 
     // MARK: - Volumes
 
-    func ejectVolume(_ volume: LocationsProvider.Volume, onSuccess: @escaping () -> Void = {}) {
+    func ejectVolume(
+        _ volume: LocationsProvider.Volume,
+        onSuccess: @escaping () -> Void = {},
+        onFailure: @escaping () -> Void = {}
+    ) {
         let url = volume.url
         let name = volume.name
+        let isNetwork = volume.isNetwork
         Task { [weak self] in
             let result = await Task.detached(priority: .userInitiated) {
                 Result { try NSWorkspace.shared.unmountAndEjectDevice(at: url) }
@@ -285,7 +290,9 @@ final class FileActions {
             case .success:
                 onSuccess()
             case .failure(let error):
-                self.presentError("无法推出“\(name)”：\(error.localizedDescription)")
+                onFailure()
+                let actionTitle = isNetwork ? "断开" : "推出"
+                self.presentError("无法\(actionTitle)“\(name)”：\(error.localizedDescription)")
             }
         }
     }

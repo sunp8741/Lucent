@@ -49,6 +49,8 @@ final class AppState {
     var pendingEmptyTrash = false
     /// 是否弹出「前往文件夹」对话框。
     var isGoToFolderPresented = false
+    /// 是否弹出「连接服务器」对话框（⌘E）。
+    var isConnectToServerPresented = false
     /// 正在浏览的压缩包（右键「浏览压缩包内容…」弹出独立浏览窗）。
     var browsingArchiveEntry: FileEntry?
     /// 是否弹出「保存当前工作区」对话框。
@@ -75,6 +77,10 @@ final class AppState {
 
     /// 文件操作失败时展示的提示。
     var errorMessage: String?
+    /// 「连接服务器」Sheet 退场后再展示的非致命提示，避免同视图 Sheet 与 Alert 并发竞争。
+    var pendingConnectNotice: String?
+    /// 正在卸载/断开的卷路径集合，防止点击断开时侧边栏选中回调重新导航进待卸载卷。
+    private(set) var ejectingVolumePaths: Set<String> = []
 
     @ObservationIgnored private var watcherToken: UUID?
     @ObservationIgnored private var watchedDirectoryPaths: Set<String> = []
@@ -134,6 +140,7 @@ final class AppState {
     var hasBlockingModalSheet: Bool {
         batchRenamingContext != nil
             || isGoToFolderPresented
+            || isConnectToServerPresented
             || isSaveWorkspacePresented
             || browsingArchiveEntry != nil
             || pendingPermanentDelete != nil
@@ -266,6 +273,50 @@ final class AppState {
         isGoToFolderPresented = true
     }
 
+    func presentConnectToServer() {
+        guard !hasBlockingModalSheet else { return }
+        if isCommandPalettePresented {
+            dismissCommandPalette(restoreFocus: false)
+        }
+        cancelPendingInlineRename()
+        if renamingContext != nil {
+            renamingContext = nil
+            renameErrorMessage = nil
+        }
+        isConnectToServerPresented = true
+    }
+
+    func handleConnectedServer(_ outcome: ConnectMountOutcome) {
+        locations.refresh()
+        browser.navigate(to: outcome.primaryURL)
+        for extraURL in outcome.additionalTabURLs {
+            createNewTab(url: extraURL)
+        }
+        if let notice = outcome.noticeMessage, !notice.isEmpty {
+            if isConnectToServerPresented {
+                pendingConnectNotice = notice
+            } else {
+                errorMessage = notice
+            }
+        }
+    }
+
+    func flushPendingConnectNotice() {
+        guard let notice = pendingConnectNotice else { return }
+        pendingConnectNotice = nil
+        errorMessage = notice
+    }
+
+    func isEjectingVolume(_ url: URL) -> Bool {
+        let candidate = url.standardizedFileURL.path
+        return ejectingVolumePaths.contains { path in
+            FileTransferEngine.isSelfOrDescendant(
+                source: URL(fileURLWithPath: path, isDirectory: true),
+                destinationDirectory: URL(fileURLWithPath: candidate, isDirectory: true)
+            )
+        }
+    }
+
     func presentSaveWorkspace() {
         isSaveWorkspacePresented = true
     }
@@ -375,18 +426,83 @@ final class AppState {
 
     func ejectVolume(_ volume: LocationsProvider.Volume) {
         let volumeURL = volume.url
-        actions.ejectVolume(volume) { [weak self] in
-            guard let self else { return }
-            let home = FileManager.default.homeDirectoryForCurrentUser
-            for tab in self.tabManager.tabs {
-                for paneBrowser in [tab.leftBrowser, tab.rightBrowser] {
-                    if let current = paneBrowser.activeDirectory ?? paneBrowser.rootURL,
-                       FileTransferEngine.isSelfOrDescendant(source: volumeURL, destinationDirectory: current) {
-                        paneBrowser.navigate(to: home, recordVisit: false)
+        let volumeKey = volumeURL.standardizedFileURL.path
+        ejectingVolumePaths.insert(volumeKey)
+        if volume.isNetwork {
+            closePreviewIfInside(volumeURL: volumeURL)
+            navigateTabsOutOfVolume(volumeURL)
+        }
+        actions.ejectVolume(
+            volume,
+            onSuccess: { [weak self] in
+                guard let self else { return }
+                self.ejectingVolumePaths.remove(volumeKey)
+                self.closePreviewIfInside(volumeURL: volumeURL)
+                self.navigateTabsOutOfVolume(volumeURL)
+            },
+            onFailure: { [weak self] in
+                self?.ejectingVolumePaths.remove(volumeKey)
+            }
+        )
+    }
+
+    private func closePreviewIfInside(volumeURL: URL) {
+        guard preview.isVisible,
+              let previewURL = preview.currentEntry?.url,
+              FileTransferEngine.isSelfOrDescendant(source: volumeURL, destinationDirectory: previewURL)
+        else { return }
+        preview.close()
+    }
+
+    private func navigateTabsOutOfVolume(_ volumeURL: URL) {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        var didChange = false
+        for tab in tabManager.tabs {
+            for paneBrowser in [tab.leftBrowser, tab.rightBrowser] {
+                let rootMatches = paneBrowser.rootURL.map {
+                    FileTransferEngine.isSelfOrDescendant(source: volumeURL, destinationDirectory: $0)
+                } ?? false
+                let activeMatches = paneBrowser.activeDirectory.map {
+                    FileTransferEngine.isSelfOrDescendant(source: volumeURL, destinationDirectory: $0)
+                } ?? false
+                let columnMatches = paneBrowser.columns.contains {
+                    FileTransferEngine.isSelfOrDescendant(source: volumeURL, destinationDirectory: $0.url)
+                }
+                let matchingExpanded = paneBrowser.expandedDirectories.filter {
+                    FileTransferEngine.isSelfOrDescendant(source: volumeURL, destinationDirectory: $0)
+                }
+
+                if rootMatches || activeMatches || columnMatches {
+                    let recordHistory = !(paneBrowser.rootURL?.hasSameFileLocation(as: home) ?? false)
+                    paneBrowser.navigate(to: home, recordHistory: recordHistory, recordVisit: false)
+                    didChange = true
+                } else if !matchingExpanded.isEmpty {
+                    for directory in matchingExpanded {
+                        paneBrowser.toggleExpanded(directory)
+                        DirectoryLoader.shared.invalidate(directory)
                     }
+                    didChange = true
                 }
             }
         }
+        if didChange {
+            updateWatchedDirectories(collectWatchedDirectoryPaths())
+        }
+    }
+
+    private func collectWatchedDirectoryPaths() -> Set<String> {
+        var paths: Set<String> = []
+        for tab in tabManager.tabs {
+            for paneBrowser in [tab.leftBrowser, tab.rightBrowser] {
+                for column in paneBrowser.columns {
+                    paths.insert(column.url.path)
+                }
+                for directory in paneBrowser.expandedDirectories {
+                    paths.insert(directory.path)
+                }
+            }
+        }
+        return paths
     }
 
     // MARK: - Clipboard

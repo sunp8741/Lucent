@@ -388,6 +388,15 @@ enum BuiltInShortcutCatalog {
             ]
         ),
         Entry(
+            id: "nav.connectToServer",
+            group: .navigation,
+            title: "连接服务器",
+            displayKeys: "⌘E",
+            specs: [
+                BindingSpec(binding: .init(key: "e", modifiers: .command), label: "连接服务器")
+            ]
+        ),
+        Entry(
             id: "nav.commonLocations",
             group: .navigation,
             title: "主目录 / 桌面 / 文稿 / 下载 / 应用",

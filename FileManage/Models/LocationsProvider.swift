@@ -11,12 +11,16 @@ final class LocationsProvider {
         let url: URL
         let name: String
         let isInternal: Bool
+        let isNetwork: Bool
         let isEjectable: Bool
 
         var id: String { "volume:" + url.standardizedFileURL.path }
 
         var symbolName: String {
-            isInternal ? "internaldrive" : "externaldrive"
+            if isNetwork {
+                return "externaldrive.connected.to.line.below"
+            }
+            return isInternal ? "internaldrive" : "externaldrive"
         }
     }
 
@@ -104,26 +108,48 @@ final class LocationsProvider {
             guard values.volumeIsBrowsable != false else { continue }
             let name = values.volumeName ?? url.lastPathComponent
             let isInternal = values.volumeIsInternal ?? false
+            let isNetwork = values.volumeIsLocal == false
             let isBootVolume = url.standardizedFileURL.path == "/"
-            let isEjectable = !isBootVolume && !isInternal && (
-                (values.volumeIsEjectable ?? false) || (values.volumeIsRemovable ?? false)
+            let isEjectable = Self.isVolumeEjectable(
+                isBootVolume: isBootVolume,
+                isInternal: isInternal,
+                isNetwork: isNetwork,
+                systemEjectable: values.volumeIsEjectable ?? false,
+                systemRemovable: values.volumeIsRemovable ?? false
             )
             result.append(
                 Volume(
                     url: url,
                     name: name,
                     isInternal: isInternal,
+                    isNetwork: isNetwork,
                     isEjectable: isEjectable
                 )
             )
         }
 
-        // 内置磁盘（通常是启动盘）排在最前。
-        result.sort { lhs, rhs in
-            if lhs.isInternal != rhs.isInternal { return lhs.isInternal }
+        volumes = Self.sortVolumes(result)
+    }
+
+    /// 判定卷是否显示推出/断开入口（网络卷常同时报 volumeIsEjectable/Removable 为 false，需单独纳入）。
+    nonisolated static func isVolumeEjectable(
+        isBootVolume: Bool,
+        isInternal: Bool,
+        isNetwork: Bool,
+        systemEjectable: Bool,
+        systemRemovable: Bool
+    ) -> Bool {
+        !isBootVolume && !isInternal && (isNetwork || systemEjectable || systemRemovable)
+    }
+
+    /// 排序：内置磁盘 → 外置本地卷 → 网络卷，同类按名称自然升序。
+    nonisolated static func sortVolumes(_ input: [Volume]) -> [Volume] {
+        input.sorted { lhs, rhs in
+            let leftRank = lhs.isInternal ? 0 : (lhs.isNetwork ? 2 : 1)
+            let rightRank = rhs.isInternal ? 0 : (rhs.isNetwork ? 2 : 1)
+            if leftRank != rightRank { return leftRank < rightRank }
             return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
-        volumes = result
     }
 }
 

@@ -36,6 +36,7 @@ struct BrowserCommandActions {
     var goToFolder: () -> Void = {}
     var toggleCommandPalette: () -> Void = {}
     var editLocation: () -> Void = {}
+    var connectToServer: () -> Void = {}
     var goHome: () -> Void = {}
     var goDesktop: () -> Void = {}
     var goDocuments: () -> Void = {}
@@ -267,6 +268,12 @@ struct FileManageCommands: Commands {
                 .disabled(actions == nil)
             Button("编辑位置栏") { actions?.editLocation() }
                 .keyboardShortcut("l", modifiers: [.command])
+                .disabled(actions == nil)
+
+            Divider()
+
+            Button("连接服务器…") { actions?.connectToServer() }
+                .keyboardShortcut("e", modifiers: [.command])
                 .disabled(actions == nil)
 
             Divider()
