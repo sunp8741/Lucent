@@ -3,8 +3,8 @@ import Darwin
 import UniformTypeIdentifiers
 
 /// 文件图标缓存：
-/// - 普通文件与常规文件夹按 `UTType` 共享单一 `NSImage`（大目录下仅 ~20 个图标，避免击穿缓存与反复调用 `NSWorkspace.icon(forFile:)`）；
-/// - 应用包、`.icns`、系统特殊文件夹及含自定义 `Icon\r` 的目录回退按 URL 缓存。
+/// - 普通文件与常规文件夹按已声明 `UTType` 共享单一 `NSImage`（有界 `NSCache`，跳过动态 `dyn.*` 类型以防无界增长）；
+/// - 应用包、符号链接、`.icns`、系统特殊文件夹及含自定义 `Icon\r` 的目录回退按 URL 缓存。
 @MainActor
 enum IconProvider {
     private static let urlCache: NSCache<NSURL, NSImage> = {
@@ -13,21 +13,30 @@ enum IconProvider {
         return cache
     }()
 
-    private static var typeCache: [String: NSImage] = [:]
+    private static let typeCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 256
+        return cache
+    }()
+
     private static let homePath = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
 
     static func icon(for contentType: UTType) -> NSImage {
-        let id = contentType.identifier
-        if let cached = typeCache[id] {
+        // 未知后缀生成的动态 UTI 不进入 typeCache，统一复用标准通用文档图标，避免字典/缓存无界膨胀。
+        if contentType.isDynamic {
+            return icon(for: .data)
+        }
+        let key = contentType.identifier as NSString
+        if let cached = typeCache.object(forKey: key) {
             return cached
         }
         let image = NSWorkspace.shared.icon(for: contentType)
-        typeCache[id] = image
+        typeCache.setObject(image, forKey: key)
         return image
     }
 
     static func icon(for entry: FileEntry) -> NSImage {
-        if entry.isPackage {
+        if entry.isPackage || entry.contentType == .symbolicLink {
             return icon(for: entry.url)
         }
         if entry.isDirectory {

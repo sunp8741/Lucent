@@ -67,11 +67,14 @@ extension URL {
     }
 }
 
-/// 进程级 UTType 元数据缓存：
+/// 进程级有界 UTType 元数据缓存：
 /// 1) `localizedDescription` 缓存避免排序与行格式化在热循环里反复进入 LaunchServices + ICU 语言回退链；
-/// 2) 扩展名到 `UTType` 的共享实例缓存避免大目录加载/搜索为每个文件创建独立 LaunchServices `UTTypeRecord`。
+/// 2) 扩展名到 `UTType` 的共享实例缓存避免大目录加载/搜索为每个文件创建独立 LaunchServices `UTTypeRecord`；
+/// 3) 跳过缓存临时动态类型（`isDynamic == true`）并施加容量上限，防止流水号/时间戳后缀造成无界内存增长。
 enum UTTypeCache {
     private final class Storage: @unchecked Sendable {
+        private static let maxEntries = 512
+
         private let lock = NSLock()
         private var descriptions: [String: String?] = [:]
         private var byExtension: [String: UTType?] = [:]
@@ -97,7 +100,13 @@ enum UTTypeCache {
             lock.unlock()
 
             let value = type.localizedDescription
+            guard !type.isDynamic else {
+                return value
+            }
             lock.lock()
+            if descriptions.count >= Self.maxEntries {
+                descriptions.removeAll(keepingCapacity: true)
+            }
             descriptions[id] = value
             lock.unlock()
             return value
@@ -114,7 +123,14 @@ enum UTTypeCache {
             lock.unlock()
 
             let resolved = UTType(filenameExtension: key)
+            // 未知后缀会生成唯一动态 UTI（dyn.*），不写入长期缓存以防字典无界增长。
+            if let resolved, resolved.isDynamic {
+                return resolved
+            }
             lock.lock()
+            if byExtension.count >= Self.maxEntries {
+                byExtension.removeAll(keepingCapacity: true)
+            }
             byExtension[key] = resolved
             lock.unlock()
             return resolved

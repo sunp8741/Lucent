@@ -21,18 +21,31 @@ final class DirectoryLoader: @unchecked Sendable {
     struct CachedSnapshot: Sendable {
         let entries: [FileEntry]
         let stamp: DirectoryStamp?
+        let loadedAt: ContinuousClock.Instant
     }
+
+    /// 缓存命中后免全量重扫的新鲜期（秒）：
+    /// - 目录结构变更（增删改名）通过纳秒级 `st_mtimespec` 即时发现；
+    /// - APFS 原地编辑已有文件（大小/修改日期/标签）不更新父目录 `mtime`，超过新鲜期后后台静默刷新，避免陈旧快照永久滞留。
+    static let cacheFreshnessTTL: Duration = .seconds(5)
 
     private final class Box: NSObject {
         let entries: [FileEntry]
         let stamp: DirectoryStamp?
-        init(_ entries: [FileEntry], stamp: DirectoryStamp?) {
+        let loadedAt: ContinuousClock.Instant
+        init(_ entries: [FileEntry], stamp: DirectoryStamp?, loadedAt: ContinuousClock.Instant) {
             self.entries = entries
             self.stamp = stamp
+            self.loadedAt = loadedAt
         }
     }
 
     private static let userTagsXattrName = "com.apple.metadata:_kMDItemUserTags"
+    private static let ioQueue = DispatchQueue(
+        label: "dev.sunpeng.FileManage.DirectoryLoader.io",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
 
     private let cache = NSCache<NSURL, Box>()
 
@@ -49,7 +62,7 @@ final class DirectoryLoader: @unchecked Sendable {
     func cachedSnapshot(for url: URL) -> CachedSnapshot? {
         let key = url.standardizedFileURL
         guard let box = cache.object(forKey: key as NSURL) else { return nil }
-        return CachedSnapshot(entries: box.entries, stamp: box.stamp)
+        return CachedSnapshot(entries: box.entries, stamp: box.stamp, loadedAt: box.loadedAt)
     }
 
     func entries(for url: URL) async -> DirectoryLoadResult {
@@ -58,13 +71,16 @@ final class DirectoryLoader: @unchecked Sendable {
             return .success(cached.entries)
         }
 
-        let loaded = await Task.detached(priority: .userInitiated) {
-            Self.loadWithStamp(url: key)
-        }.value
+        // 在独立并发 GCD 队列执行同步文件 IO 与批量 getxattr，避免阻塞 Swift 并发协作线程池。
+        let loaded: (result: DirectoryLoadResult, stamp: DirectoryStamp?) = await withCheckedContinuation { continuation in
+            Self.ioQueue.async {
+                continuation.resume(returning: Self.loadWithStamp(url: key))
+            }
+        }
 
         if case .success(let entries) = loaded.result {
             cache.setObject(
-                Box(entries, stamp: loaded.stamp),
+                Box(entries, stamp: loaded.stamp, loadedAt: ContinuousClock.now),
                 forKey: key as NSURL,
                 cost: Self.estimatedMemoryCost(of: entries)
             )
@@ -113,9 +129,9 @@ final class DirectoryLoader: @unchecked Sendable {
             let stamp = directoryStamp(atPath: parentPath)
 
             // 刻意不请求 .tagNamesKey（避免逐文件走 DesktopServices/Metadata）
-            // 与 .contentTypeKey（改用扩展名 UTType 共享缓存，避免逐文件建 detached LSRecord）。
+            // 与 .contentTypeKey（改用扩展名 UTType 共享缓存，但先检查 .isSymbolicLinkKey 保持符号链接类型准确）。
             let keys: Set<URLResourceKey> = [
-                .isDirectoryKey, .isPackageKey,
+                .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey,
                 .fileSizeKey, .contentModificationDateKey
             ]
             let fileURLs = try FileManager.default.contentsOfDirectory(
@@ -142,6 +158,7 @@ final class DirectoryLoader: @unchecked Sendable {
                 name.makeContiguousUTF8()
                 let isDirectory = values?.isDirectory ?? false
                 let isPackage = values?.isPackage ?? false
+                let isSymbolicLink = values?.isSymbolicLink ?? false
                 let canonicalPath = parentPrefix + name
 
                 names.append(name)
@@ -151,7 +168,9 @@ final class DirectoryLoader: @unchecked Sendable {
                 fileSizes[i] = isDirectory ? nil : Int64(values?.fileSize ?? 0)
                 modDates[i] = values?.contentModificationDate
 
-                if isDirectory && !isPackage {
+                if isSymbolicLink {
+                    contentTypes[i] = .symbolicLink
+                } else if isDirectory && !isPackage {
                     contentTypes[i] = .folder
                 } else {
                     let ext = (name as NSString).pathExtension

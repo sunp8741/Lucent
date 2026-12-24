@@ -259,7 +259,9 @@ final class BrowserModel {
         }
         columns = [column]
         activeColumnID = column.id
-        if let cached, let stamp = cached.stamp {
+        if let cached,
+           let stamp = cached.stamp,
+           ContinuousClock.now - cached.loadedAt < DirectoryLoader.cacheFreshnessTTL {
             verifyCachedColumn(column, cachedStamp: stamp, selecting: selecting)
         } else {
             if cached != nil {

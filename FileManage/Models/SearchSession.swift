@@ -82,6 +82,7 @@ final class SearchSession {
     @ObservationIgnored private var sortGeneration: UInt64 = 0
     @ObservationIgnored private var lastBackgroundSortTrigger: ContinuousClock.Instant?
     @ObservationIgnored private var isBackgroundSortRunning = false
+    @ObservationIgnored private var isScanFinished = false
 
     init(appState: AppState) {
         self.appState = appState
@@ -169,6 +170,7 @@ final class SearchSession {
         searchGeneration &+= 1
         sortGeneration &+= 1
         isBackgroundSortRunning = false
+        isScanFinished = false
         isSearching = false
     }
 
@@ -216,6 +218,7 @@ final class SearchSession {
         searchGeneration &+= 1
         sortGeneration &+= 1
         isBackgroundSortRunning = false
+        isScanFinished = false
         lastBackgroundSortTrigger = nil
         results = []
         displayed = []
@@ -234,6 +237,7 @@ final class SearchSession {
         searchGeneration &+= 1
         sortGeneration &+= 1
         isBackgroundSortRunning = false
+        isScanFinished = false
         lastBackgroundSortTrigger = nil
         regexError = nil
 
@@ -296,27 +300,17 @@ final class SearchSession {
                 case .finished(let scanned, let truncated):
                     self.scannedCount = scanned
                     self.truncated = truncated
-                    self.sortTask?.cancel()
-                    self.sortTask = nil
-                    self.isBackgroundSortRunning = false
+                    self.isScanFinished = true
                     if self.results.isEmpty {
+                        self.sortTask?.cancel()
+                        self.sortTask = nil
+                        self.isBackgroundSortRunning = false
                         self.displayed = []
                         self.isSearching = false
                     } else {
-                        self.sortGeneration &+= 1
-                        let finalSortGen = self.sortGeneration
-                        let snapshot = self.results
-                        let key = self.sortKey
-                        let ascending = self.sortAscending
-                        let sorted = await Task.detached(priority: .userInitiated) {
-                            Self.sortHits(snapshot, key: key, ascending: ascending)
-                        }.value
-                        guard !Task.isCancelled,
-                              self.searchGeneration == activeSearchGen,
-                              self.sortGeneration == finalSortGen
-                        else { return }
-                        self.displayed = sorted
-                        self.isSearching = false
+                        // 统一交由 startBackgroundSort 执行最终排序，确保期间用户切换排序键/方向时
+                        // 接管排序的新路径也会在完成后将 isSearching 置为 false。
+                        self.startBackgroundSort(activeSearchGen: activeSearchGen)
                     }
                 }
             }
@@ -346,6 +340,9 @@ final class SearchSession {
             sortGeneration &+= 1
             isBackgroundSortRunning = false
             displayed = snapshot
+            if isScanFinished {
+                isSearching = false
+            }
             return
         }
         if snapshot.count <= 512 {
@@ -354,6 +351,9 @@ final class SearchSession {
             sortGeneration &+= 1
             isBackgroundSortRunning = false
             displayed = Self.sortHits(snapshot, key: sortKey, ascending: sortAscending)
+            if isScanFinished {
+                isSearching = false
+            }
             return
         }
         startBackgroundSort(activeSearchGen: searchGeneration)
@@ -379,6 +379,9 @@ final class SearchSession {
             else { return }
             self.displayed = sorted
             self.isBackgroundSortRunning = false
+            if self.isScanFinished {
+                self.isSearching = false
+            }
         }
     }
 

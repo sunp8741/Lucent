@@ -297,7 +297,7 @@ private struct FileListTableView: NSViewRepresentable {
         tableView.intercellSpacing = NSSize(width: 0, height: 0)
         tableView.rowHeight = appearance.rowHeight
         tableView.allowsMultipleSelection = true
-        tableView.allowsEmptySelection = true
+        tableView.allowsEmptySelection = false
         tableView.allowsColumnSelection = false
         tableView.allowsColumnReordering = false
         tableView.allowsColumnResizing = false
@@ -359,6 +359,8 @@ private struct FileListTableView: NSViewRepresentable {
         private var lastLayout: FileListColumnLayout?
         private var lastAppearance: FileListAppearance?
         private var lastAppliedSelectionPaths: Set<String> = []
+        private var pendingSelectionPaths: Set<String>?
+        private var selectionDispatchGeneration: UInt64 = 0
         private var lastRenamingPath: String?
         private var lastCutPaths: Set<String> = []
         private var isSyncingSelection = false
@@ -381,6 +383,8 @@ private struct FileListTableView: NSViewRepresentable {
         private var cutPaths: Set<String> = []
 
         func tearDown() {
+            selectionDispatchGeneration &+= 1
+            pendingSelectionPaths = nil
             rows = []
             rowIndexByPath = [:]
             tableView = nil
@@ -422,6 +426,8 @@ private struct FileListTableView: NSViewRepresentable {
                 self.lastAppearance = view.appearance
                 self.lastRenamingPath = view.renamingPath
                 self.lastCutPaths = newCutPaths
+                self.selectionDispatchGeneration &+= 1
+                self.pendingSelectionPaths = nil
 
                 isSyncingSelection = true
                 tableView.reloadData()
@@ -439,7 +445,11 @@ private struct FileListTableView: NSViewRepresentable {
                     relayoutVisibleRows()
                 }
 
-                if view.selectionPaths != lastAppliedSelectionPaths {
+                if let pending = pendingSelectionPaths {
+                    if view.selectionPaths == pending {
+                        pendingSelectionPaths = nil
+                    }
+                } else if view.selectionPaths != lastAppliedSelectionPaths {
                     applySelection(view.selectionPaths, force: false)
                 }
             }
@@ -558,10 +568,12 @@ private struct FileListTableView: NSViewRepresentable {
                     self?.browser?.toggleExpanded(entry.url)
                 },
                 onRenameCommit: { [weak self] newName in
-                    self?.app?.commitInlineRename(newName) ?? true
+                    guard let self, self.renamingPath == entry.canonicalPath else { return true }
+                    return self.app?.commitInlineRename(newName) ?? true
                 },
                 onRenameCancel: { [weak self] in
-                    self?.app?.cancelInlineRename()
+                    guard let self, self.renamingPath == entry.canonicalPath else { return }
+                    self.app?.cancelInlineRename()
                 }
             )
         }
@@ -609,6 +621,14 @@ private struct FileListTableView: NSViewRepresentable {
             return false
         }
 
+        func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
+            if let entryCell = rowView.view(atColumn: 0) as? FileListRowCellView,
+               let activePath = entryCell.activeUnfinishedRenamePath,
+               activePath == renamingPath {
+                entryCell.cancelRenameDueToRemoval()
+            }
+        }
+
         func tableViewSelectionDidChange(_ notification: Notification) {
             guard !isSyncingSelection,
                   let tableView,
@@ -625,14 +645,36 @@ private struct FileListTableView: NSViewRepresentable {
                     selectedPaths.insert(entry.canonicalPath)
                 }
             }
-            guard !selectedURLs.isEmpty else { return }
-            lastAppliedSelectionPaths = selectedPaths
 
-            if let tab, let pane, tab.isDualPane {
-                tab.activePane = pane
+            // 与 BrowserModel.updateSelection 契约保持一致：访达式列表不允许清空已有选中，
+            // 若出现空选中（如点击空白区域或 ⌘-取消唯一选中项），异步恢复表格高亮，避免视觉与模型失步。
+            if selectedURLs.isEmpty {
+                guard !lastAppliedSelectionPaths.isEmpty else { return }
+                let pathsToRestore = lastAppliedSelectionPaths
+                selectionDispatchGeneration &+= 1
+                let gen = selectionDispatchGeneration
+                pendingSelectionPaths = pathsToRestore
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.selectionDispatchGeneration == gen else { return }
+                    self.pendingSelectionPaths = nil
+                    self.applySelection(pathsToRestore, force: true)
+                }
+                return
             }
-            // 延后到下一个主队列回合回写 SwiftUI/Observation 状态，彻底杜绝 NSTableView delegate 重入警告。
-            DispatchQueue.main.async { [weak browser] in
+
+            lastAppliedSelectionPaths = selectedPaths
+            pendingSelectionPaths = selectedPaths
+            selectionDispatchGeneration &+= 1
+            let gen = selectionDispatchGeneration
+
+            // 使用单调代数守卫异步回写选区，既彻底避免 NSTableView delegate 重入警告，
+            // 又确保快速连按方向键或双栏切焦期间旧的异步写回不会回退/覆盖最新选中。
+            DispatchQueue.main.async { [weak self, weak browser] in
+                guard let self, self.selectionDispatchGeneration == gen else { return }
+                self.pendingSelectionPaths = nil
+                if let tab = self.tab, let pane = self.pane, tab.isDualPane {
+                    tab.activePane = pane
+                }
                 browser?.updateSelection(selectedURLs, in: columnID)
             }
         }
@@ -1153,12 +1195,40 @@ private final class FileListRowCellView: NSTableCellView, NSTextFieldDelegate {
     private let kindLabel = NSTextField(labelWithString: "")
 
     private var renameField: NSTextField?
+    private var renamingEntryPath: String?
     private var renameFinished = false
     private var renameCommitting = false
     private var renameSuppressBlur = false
     private var onToggleExpand: (() -> Void)?
     private var onRenameCommit: ((String) -> Bool)?
     private var onRenameCancel: (() -> Void)?
+
+    var activeUnfinishedRenamePath: String? {
+        guard renameField != nil, !renameFinished else { return nil }
+        return renamingEntryPath
+    }
+
+    func cancelRenameDueToRemoval() {
+        guard renameField != nil, !renameFinished else {
+            removeRenameFieldIfNeeded()
+            return
+        }
+        renameFinished = true
+        let cancel = onRenameCancel
+        removeRenameFieldIfNeeded()
+        DispatchQueue.main.async {
+            cancel?()
+        }
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        if renameField != nil && !renameFinished {
+            cancelRenameDueToRemoval()
+        } else {
+            removeRenameFieldIfNeeded()
+        }
+    }
 
     private var depth: Int = 0
     private var iconDimension: CGFloat = 16
@@ -1294,11 +1364,14 @@ private final class FileListRowCellView: NSTableCellView, NSTextFieldDelegate {
     }
 
     private func attachRenameFieldIfNeeded(for entry: FileEntry) {
-        if let existing = renameField {
+        if let existing = renameField, renamingEntryPath == entry.canonicalPath {
             if existing.window?.firstResponder !== existing.currentEditor() {
                 focusRenameField(existing, for: entry)
             }
             return
+        }
+        if renameField != nil {
+            removeRenameFieldIfNeeded()
         }
         let field = NSTextField()
         field.stringValue = entry.name
@@ -1317,6 +1390,7 @@ private final class FileListRowCellView: NSTableCellView, NSTextFieldDelegate {
         field.cell?.wraps = false
         field.delegate = self
 
+        renamingEntryPath = entry.canonicalPath
         renameFinished = false
         renameCommitting = false
         renameSuppressBlur = false
@@ -1343,6 +1417,7 @@ private final class FileListRowCellView: NSTableCellView, NSTextFieldDelegate {
     }
 
     private func removeRenameFieldIfNeeded() {
+        renamingEntryPath = nil
         guard let field = renameField else { return }
         field.delegate = nil
         field.removeFromSuperview()

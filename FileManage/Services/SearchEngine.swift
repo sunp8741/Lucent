@@ -118,7 +118,7 @@ enum SearchEngine {
         let fileManager = FileManager.default
         let needsContentType = request.kind != .all || request.matchesContent
         var keys: [URLResourceKey] = [
-            .isDirectoryKey, .isPackageKey, .isHiddenKey,
+            .isDirectoryKey, .isPackageKey, .isHiddenKey, .isSymbolicLinkKey,
             .fileSizeKey, .contentModificationDateKey
         ]
         if hasTagFilter {
@@ -198,6 +198,7 @@ enum SearchEngine {
                 let values = try? url.resourceValues(forKeys: keySet)
                 let isDirectory = values?.isDirectory ?? false
                 let isPackage = values?.isPackage ?? false
+                let isSymbolicLink = values?.isSymbolicLink ?? false
                 let isHidden = values?.isHidden ?? name.hasPrefix(".")
 
                 if isHidden && !request.includeHidden {
@@ -218,7 +219,13 @@ enum SearchEngine {
 
                 let contentType: UTType?
                 if needsContentType {
-                    contentType = resolveContentType(for: url, name: name, isDirectory: isDirectory, isPackage: isPackage)
+                    contentType = resolveContentType(
+                        for: url,
+                        name: name,
+                        isDirectory: isDirectory,
+                        isPackage: isPackage,
+                        isSymbolicLink: isSymbolicLink
+                    )
                 } else {
                     contentType = nil
                 }
@@ -255,7 +262,13 @@ enum SearchEngine {
                     guard seenPaths.insert(itemPath).inserted else { continue }
                 }
 
-                let hitType = contentType ?? resolveContentType(for: url, name: name, isDirectory: isDirectory, isPackage: isPackage)
+                let hitType = contentType ?? resolveContentType(
+                    for: url,
+                    name: name,
+                    isDirectory: isDirectory,
+                    isPackage: isPackage,
+                    isSymbolicLink: isSymbolicLink
+                )
                 hitCount += 1
                 batch.append(
                     SearchHit(
@@ -316,8 +329,12 @@ enum SearchEngine {
         for url: URL,
         name: String,
         isDirectory: Bool,
-        isPackage: Bool
+        isPackage: Bool,
+        isSymbolicLink: Bool
     ) -> UTType? {
+        if isSymbolicLink {
+            return .symbolicLink
+        }
         if isDirectory && !isPackage {
             return .folder
         }
