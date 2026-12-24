@@ -206,12 +206,10 @@ def unit_for(metric: str) -> str:
         return METRIC_UNITS[metric]
     if metric.endswith("_bytes"):
         return "bytes"
-    if "_mb" in metric or metric.endswith("mb"):
+    if metric.endswith("_mb") or metric.endswith("mb"):
         return "MB"
-    if metric.endswith("_ms"):
+    if metric.endswith("_ms") or "_ms_" in metric:
         return "ms"
-    if "footprint_mb" in metric:
-        return "MB"
     return "count"
 
 
