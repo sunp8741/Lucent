@@ -56,7 +56,7 @@ final class AppWindows {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    private func appState(for window: NSWindow?) -> AppState? {
+    func appState(for window: NSWindow?) -> AppState? {
         let live = liveEntries
         if let window, let match = live.first(where: { $0.window === window }) {
             return match.appState
