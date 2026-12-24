@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// 详细元数据（尺寸、日期等）按需再取，避免大目录下的额外系统调用。
 struct FileEntry: Identifiable, Hashable, Sendable {
     let url: URL
+    let canonicalPath: String
     let name: String
     let isDirectory: Bool
     let isPackage: Bool
@@ -23,9 +24,13 @@ struct FileEntry: Identifiable, Hashable, Sendable {
         fileSize: Int64? = nil,
         modificationDate: Date? = nil,
         contentType: UTType? = nil,
-        tagNames: [String] = []
+        tagNames: [String] = [],
+        canonicalPath: String? = nil
     ) {
         self.url = url
+        var resolvedPath = canonicalPath ?? url.canonicalFilePath
+        resolvedPath.makeContiguousUTF8()
+        self.canonicalPath = resolvedPath
         self.name = name
         self.isDirectory = isDirectory
         self.isPackage = isPackage
@@ -43,7 +48,7 @@ struct FileEntry: Identifiable, Hashable, Sendable {
 
     func displayName(includingExtension: Bool) -> String {
         guard !includingExtension, !isDirectory else { return name }
-        let ext = url.pathExtension
+        let ext = (name as NSString).pathExtension
         guard !ext.isEmpty else { return name }
         return (name as NSString).deletingPathExtension
     }
@@ -59,5 +64,76 @@ extension URL {
 
     func hasSameFileLocation(as other: URL) -> Bool {
         canonicalFilePath == other.canonicalFilePath
+    }
+}
+
+/// 进程级 UTType 元数据缓存：
+/// 1) `localizedDescription` 缓存避免排序与行格式化在热循环里反复进入 LaunchServices + ICU 语言回退链；
+/// 2) 扩展名到 `UTType` 的共享实例缓存避免大目录加载/搜索为每个文件创建独立 LaunchServices `UTTypeRecord`。
+enum UTTypeCache {
+    private final class Storage: @unchecked Sendable {
+        private let lock = NSLock()
+        private var descriptions: [String: String?] = [:]
+        private var byExtension: [String: UTType?] = [:]
+        private var localeObserver: NSObjectProtocol?
+
+        init() {
+            localeObserver = NotificationCenter.default.addObserver(
+                forName: NSLocale.currentLocaleDidChangeNotification,
+                object: nil,
+                queue: nil
+            ) { [weak self] _ in
+                self?.clearDescriptions()
+            }
+        }
+
+        func localizedDescription(for type: UTType) -> String? {
+            let id = type.identifier
+            lock.lock()
+            if let cached = descriptions[id] {
+                lock.unlock()
+                return cached
+            }
+            lock.unlock()
+
+            let value = type.localizedDescription
+            lock.lock()
+            descriptions[id] = value
+            lock.unlock()
+            return value
+        }
+
+        func type(forFilenameExtension ext: String) -> UTType? {
+            guard !ext.isEmpty else { return nil }
+            let key = ext.lowercased()
+            lock.lock()
+            if let cached = byExtension[key] {
+                lock.unlock()
+                return cached
+            }
+            lock.unlock()
+
+            let resolved = UTType(filenameExtension: key)
+            lock.lock()
+            byExtension[key] = resolved
+            lock.unlock()
+            return resolved
+        }
+
+        func clearDescriptions() {
+            lock.lock()
+            descriptions.removeAll()
+            lock.unlock()
+        }
+    }
+
+    private static let storage = Storage()
+
+    static func localizedDescription(for type: UTType) -> String? {
+        storage.localizedDescription(for: type)
+    }
+
+    static func type(forFilenameExtension ext: String) -> UTType? {
+        storage.type(forFilenameExtension: ext)
     }
 }

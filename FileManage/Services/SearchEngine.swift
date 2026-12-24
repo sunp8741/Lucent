@@ -9,7 +9,9 @@ enum SearchEngine {
     /// 单文件内容匹配上限，避免读取视频、磁盘镜像这类大文件。
     static let maxContentBytes = 4 * 1024 * 1024
 
-    private static let batchSize = 64
+    private static let initialBatchSize = 64
+    private static let steadyBatchSize = 512
+    private static let largeBatchSize = 1024
 
     /// 默认忽略的开发构建与依赖目录名，避免全局/工程搜索被数十万依赖文件拖慢。
     static let ignoredDevDirectoryNames: Set<String> = [
@@ -114,28 +116,43 @@ enum SearchEngine {
         }
 
         let fileManager = FileManager.default
+        let needsContentType = request.kind != .all || request.matchesContent
         var keys: [URLResourceKey] = [
             .isDirectoryKey, .isPackageKey, .isHiddenKey,
-            .fileSizeKey, .contentModificationDateKey, .contentTypeKey
+            .fileSizeKey, .contentModificationDateKey
         ]
         if hasTagFilter {
             keys.append(.tagNamesKey)
         }
         let keySet = Set(keys)
+        let dirCheckKeys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey]
 
         var options: FileManager.DirectoryEnumerationOptions = [.skipsPackageDescendants]
         if !request.includeHidden {
             options.insert(.skipsHiddenFiles)
         }
 
+        let roots = normalizedRoots(request.roots)
+        let needsDedup = roots.count > 1
+        let pureNamePreFilter = !query.isEmpty && request.matchesName && !request.matchesContent
+        let asciiQueryLower: [UInt8]? = {
+            guard compiledRegex == nil, !query.isEmpty else { return nil }
+            let utf8 = Array(query.utf8)
+            guard utf8.allSatisfy({ $0 < 0x80 }) else { return nil }
+            return utf8.map { ($0 >= 65 && $0 <= 90) ? ($0 &+ 32) : $0 }
+        }()
+
         var batch: [SearchHit] = []
+        batch.reserveCapacity(steadyBatchSize)
         var seenPaths = Set<String>()
         var hitCount = 0
         var scanned = 0
         var truncated = false
+        var sentFirstBatch = false
         let now = Date.now
 
-        outer: for root in normalizedRoots(request.roots) {
+        outer: for root in roots {
+            let checkSystemSkip = request.isGlobalScope || rootMayContainSkippedSystemPaths(root.path)
             guard let enumerator = fileManager.enumerator(
                 at: root,
                 includingPropertiesForKeys: keys,
@@ -150,12 +167,34 @@ enum SearchEngine {
                 }
                 scanned += 1
 
-                if skippedSystemPaths.contains(url.standardizedFileURL.path) {
+                if checkSystemSkip && skippedSystemPaths.contains(url.path) {
                     enumerator.skipDescendants()
                     continue
                 }
 
                 let name = url.lastPathComponent
+
+                if request.ignoreDevFolders && ignoredDevDirectoryNames.contains(name) {
+                    let dirVals = try? url.resourceValues(forKeys: dirCheckKeys)
+                    if (dirVals?.isDirectory ?? false) && !(dirVals?.isPackage ?? false) {
+                        enumerator.skipDescendants()
+                        continue
+                    }
+                }
+
+                var preMatchedName = false
+                if pureNamePreFilter {
+                    preMatchedName = matchesFast(
+                        name,
+                        query: query,
+                        regex: compiledRegex,
+                        asciiQueryLower: asciiQueryLower
+                    )
+                    if !preMatchedName {
+                        continue
+                    }
+                }
+
                 let values = try? url.resourceValues(forKeys: keySet)
                 let isDirectory = values?.isDirectory ?? false
                 let isPackage = values?.isPackage ?? false
@@ -166,31 +205,40 @@ enum SearchEngine {
                     continue
                 }
 
-                if request.ignoreDevFolders && isDirectory && !isPackage && ignoredDevDirectoryNames.contains(name) {
-                    enumerator.skipDescendants()
-                    continue
-                }
-
                 if let requiredTag = request.tagFilter, !requiredTag.isEmpty {
                     let tags = values?.tagNames ?? []
                     guard tags.contains(requiredTag) else { continue }
                 }
 
-                let contentType = values?.contentType
                 let fileSize = isDirectory ? nil : Int64(values?.fileSize ?? 0)
                 let modDate = values?.contentModificationDate
+
+                guard request.sizeFilter.matches(fileSize: fileSize, isDirectory: isDirectory) else { continue }
+                guard request.dateFilter.matches(date: modDate, now: now) else { continue }
+
+                let contentType: UTType?
+                if needsContentType {
+                    contentType = resolveContentType(for: url, name: name, isDirectory: isDirectory, isPackage: isPackage)
+                } else {
+                    contentType = nil
+                }
 
                 guard request.kind == .all
                     || request.kind.matches(contentType: contentType, isDirectory: isDirectory)
                 else { continue }
-                guard request.sizeFilter.matches(fileSize: fileSize, isDirectory: isDirectory) else { continue }
-                guard request.dateFilter.matches(date: modDate, now: now) else { continue }
 
                 var matched: Bool
                 if query.isEmpty {
                     matched = true
+                } else if pureNamePreFilter {
+                    matched = preMatchedName
                 } else {
-                    matched = request.matchesName && matches(name, query: query, regex: compiledRegex)
+                    matched = request.matchesName && matchesFast(
+                        name,
+                        query: query,
+                        regex: compiledRegex,
+                        asciiQueryLower: asciiQueryLower
+                    )
                     if !matched,
                        request.matchesContent,
                        !isDirectory,
@@ -202,8 +250,12 @@ enum SearchEngine {
                 }
                 guard matched else { continue }
 
-                guard seenPaths.insert(url.canonicalFilePath).inserted else { continue }
+                let itemPath = url.path
+                if needsDedup {
+                    guard seenPaths.insert(itemPath).inserted else { continue }
+                }
 
+                let hitType = contentType ?? resolveContentType(for: url, name: name, isDirectory: isDirectory, isPackage: isPackage)
                 hitCount += 1
                 batch.append(
                     SearchHit(
@@ -213,13 +265,24 @@ enum SearchEngine {
                         isPackage: isPackage,
                         fileSize: fileSize,
                         modificationDate: modDate,
-                        contentType: contentType
+                        contentType: hitType,
+                        path: itemPath
                     )
                 )
 
-                if batch.count >= batchSize {
+                let currentBatchLimit: Int
+                if !sentFirstBatch {
+                    currentBatchLimit = initialBatchSize
+                } else if hitCount >= 2_000 {
+                    currentBatchLimit = largeBatchSize
+                } else {
+                    currentBatchLimit = steadyBatchSize
+                }
+
+                if batch.count >= currentBatchLimit {
                     continuation.yield(.batch(batch))
                     batch.removeAll(keepingCapacity: true)
+                    sentFirstBatch = true
                 }
 
                 if hitCount >= request.limit {
@@ -234,6 +297,79 @@ enum SearchEngine {
         }
         continuation.yield(.finished(scanned: scanned, truncated: truncated))
         continuation.finish()
+    }
+
+    private static func rootMayContainSkippedSystemPaths(_ rootPath: String) -> Bool {
+        if rootPath == "/" || skippedSystemPaths.contains(rootPath) {
+            return true
+        }
+        let prefix = rootPath + "/"
+        for skipped in skippedSystemPaths {
+            if skipped.hasPrefix(prefix) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func resolveContentType(
+        for url: URL,
+        name: String,
+        isDirectory: Bool,
+        isPackage: Bool
+    ) -> UTType? {
+        if isDirectory && !isPackage {
+            return .folder
+        }
+        let ext = (name as NSString).pathExtension
+        if !ext.isEmpty, let cached = UTTypeCache.type(forFilenameExtension: ext) {
+            return cached
+        }
+        return try? url.resourceValues(forKeys: [.contentTypeKey]).contentType
+    }
+
+    private static func matchesFast(
+        _ text: String,
+        query: String,
+        regex: NSRegularExpression?,
+        asciiQueryLower: [UInt8]?
+    ) -> Bool {
+        if let regex {
+            return matches(text, query: query, regex: regex)
+        }
+        if let needle = asciiQueryLower {
+            let result: Bool? = text.utf8.withContiguousStorageIfAvailable { buf -> Bool? in
+                let hayCount = buf.count
+                let needleCount = needle.count
+                for i in 0..<hayCount {
+                    if buf[i] >= 0x80 { return nil }
+                }
+                if needleCount > hayCount { return false }
+                let first = needle[0]
+                let lastStart = hayCount - needleCount
+                var i = 0
+                while i <= lastStart {
+                    let b = buf[i]
+                    let lb = (b >= 65 && b <= 90) ? (b &+ 32) : b
+                    if lb == first {
+                        var j = 1
+                        while j < needleCount {
+                            let hb = buf[i + j]
+                            let lhb = (hb >= 65 && hb <= 90) ? (hb &+ 32) : hb
+                            if lhb != needle[j] { break }
+                            j += 1
+                        }
+                        if j == needleCount { return true }
+                    }
+                    i += 1
+                }
+                return false
+            } ?? nil
+            if let fast = result {
+                return fast
+            }
+        }
+        return matches(text, query: query, regex: nil)
     }
 
     // MARK: - Matching

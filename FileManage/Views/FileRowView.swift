@@ -13,7 +13,7 @@ struct FileRowView: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(nsImage: IconProvider.icon(for: entry.url))
+            Image(nsImage: IconProvider.icon(for: entry))
                 .resizable()
                 .interpolation(.high)
                 .aspectRatio(contentMode: .fit)

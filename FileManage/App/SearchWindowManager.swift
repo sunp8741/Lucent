@@ -29,6 +29,13 @@ final class SearchWindowManager {
         }
         controller.present()
     }
+
+    func close(for appState: AppState) {
+        let key = ObjectIdentifier(appState)
+        guard let controller = controllers.removeValue(forKey: key) else { return }
+        controller.session.cancel()
+        controller.close()
+    }
 }
 
 /// 承载搜索窗口的 NSWindowController，同时负责结果列表的快速查看面板。

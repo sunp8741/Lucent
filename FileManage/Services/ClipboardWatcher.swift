@@ -9,13 +9,24 @@ final class ClipboardWatcher {
 
     private(set) var hasCopiedFiles = false
     private(set) var hasPasteableContent = false
-    private(set) var cutURLs: [URL] = []
+    private(set) var cutURLs: [URL] = [] {
+        didSet {
+            cutPaths = cutURLs.isEmpty ? [] : Set(cutURLs.map(\.canonicalFilePath))
+        }
+    }
+    @ObservationIgnored private var cutPaths: Set<String> = []
 
     var hasCutFiles: Bool { !cutURLs.isEmpty }
     var canPasteAsFile: Bool { !hasCopiedFiles && hasPasteableContent }
 
     func isCut(_ url: URL) -> Bool {
-        cutURLs.contains { $0.hasSameFileLocation(as: url) }
+        guard !cutPaths.isEmpty else { return false }
+        return cutPaths.contains(url.canonicalFilePath)
+    }
+
+    func isCutPath(_ canonicalPath: String) -> Bool {
+        guard !cutPaths.isEmpty else { return false }
+        return cutPaths.contains(canonicalPath)
     }
 
     @ObservationIgnored private let pasteboard: NSPasteboard

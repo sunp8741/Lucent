@@ -10,28 +10,57 @@ final class AppWindows {
 
     private struct Entry {
         weak var window: NSWindow?
-        let appState: AppState
+        weak var appState: AppState?
     }
 
     private var entries: [Entry] = []
     private var pendingURL: URL?
     private var lastRequest: (url: URL, time: Date)?
+    private var closeObserver: NSObjectProtocol?
 
     /// 由窗口内的视图注册，用于在没有窗口时重新打开窗口。
     var openNewWindow: (() -> Void)?
 
+    private init() {
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let closingWindow = notification.object as? NSWindow
+            MainActor.assumeIsolated {
+                self?.handleWindowWillClose(closingWindow)
+            }
+        }
+    }
+
+    private func handleWindowWillClose(_ closingWindow: NSWindow?) {
+        if let closingWindow {
+            for entry in entries where entry.window === closingWindow {
+                if let appState = entry.appState {
+                    appState.stopWatchingDirectories()
+                    SearchWindowManager.shared.close(for: appState)
+                }
+            }
+            entries.removeAll { $0.window == nil || $0.appState == nil || $0.window === closingWindow }
+        } else {
+            entries.removeAll { $0.window == nil || $0.appState == nil }
+        }
+    }
+
     private var liveEntries: [Entry] {
-        entries.filter { $0.window != nil }
+        entries.filter { $0.window != nil && $0.appState != nil }
     }
 
     func register(window: NSWindow, appState: AppState) {
-        entries.removeAll { $0.window == nil || $0.window === window }
+        entries.removeAll { $0.window == nil || $0.appState == nil || $0.window === window }
         entries.append(Entry(window: window, appState: appState))
 
         guard let url = pendingURL else { return }
         pendingURL = nil
         // 等窗口完成第一次布局，再让新窗口响应导航请求。
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak appState, weak window] in
+            guard let appState else { return }
             appState.handleExternalOpen([url], in: window)
         }
     }
@@ -71,6 +100,12 @@ final class AppWindows {
     }
 }
 
+/// 弱持有 NSWindow，避免 SwiftUI @State 与 WindowReader 闭包形成自环泄漏。
+@MainActor
+final class WeakWindowBox {
+    weak var window: NSWindow?
+}
+
 /// 把 SwiftUI 视图所在的 NSWindow 交给调用方。
 struct WindowReader: NSViewRepresentable {
     var onChange: (NSWindow?) -> Void
@@ -81,14 +116,30 @@ struct WindowReader: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ nsView: WindowCaptureView, context: Context) {}
+    func updateNSView(_ nsView: WindowCaptureView, context: Context) {
+        nsView.onWindowChange = onChange
+    }
+
+    static func dismantleNSView(_ nsView: WindowCaptureView, coordinator: ()) {
+        nsView.onWindowChange = nil
+    }
 
     final class WindowCaptureView: NSView {
         var onWindowChange: ((NSWindow?) -> Void)?
 
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil {
+                onWindowChange?(nil)
+                onWindowChange = nil
+            }
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            onWindowChange?(window)
+            if let window {
+                onWindowChange?(window)
+            }
         }
     }
 }

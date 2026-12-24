@@ -161,6 +161,7 @@ enum SearchKindFilter: String, CaseIterable, Identifiable, Sendable {
 /// 一条搜索结果。只携带列表渲染需要的轻量元数据。
 struct SearchHit: Identifiable, Hashable, Sendable {
     let url: URL
+    let path: String
     let name: String
     let isDirectory: Bool
     let isPackage: Bool
@@ -168,10 +169,30 @@ struct SearchHit: Identifiable, Hashable, Sendable {
     let modificationDate: Date?
     let contentType: UTType?
 
+    init(
+        url: URL,
+        name: String,
+        isDirectory: Bool,
+        isPackage: Bool,
+        fileSize: Int64?,
+        modificationDate: Date?,
+        contentType: UTType?,
+        path: String? = nil
+    ) {
+        self.url = url
+        self.path = path ?? url.path
+        self.name = name
+        self.isDirectory = isDirectory
+        self.isPackage = isPackage
+        self.fileSize = fileSize
+        self.modificationDate = modificationDate
+        self.contentType = contentType
+    }
+
     var id: URL { url }
 
     var parentPath: String {
-        url.deletingLastPathComponent().path
+        (path as NSString).deletingLastPathComponent
     }
 
     /// 复用主窗口的文件操作与右键菜单。

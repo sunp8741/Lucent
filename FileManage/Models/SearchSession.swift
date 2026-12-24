@@ -77,6 +77,11 @@ final class SearchSession {
     private let appState: AppState
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var sortTask: Task<Void, Never>?
+    @ObservationIgnored private var searchGeneration: UInt64 = 0
+    @ObservationIgnored private var sortGeneration: UInt64 = 0
+    @ObservationIgnored private var lastBackgroundSortTrigger: ContinuousClock.Instant?
+    @ObservationIgnored private var isBackgroundSortRunning = false
 
     init(appState: AppState) {
         self.appState = appState
@@ -159,6 +164,11 @@ final class SearchSession {
         debounceTask?.cancel()
         searchTask?.cancel()
         searchTask = nil
+        sortTask?.cancel()
+        sortTask = nil
+        searchGeneration &+= 1
+        sortGeneration &+= 1
+        isBackgroundSortRunning = false
         isSearching = false
     }
 
@@ -201,6 +211,12 @@ final class SearchSession {
     private func reset() {
         searchTask?.cancel()
         searchTask = nil
+        sortTask?.cancel()
+        sortTask = nil
+        searchGeneration &+= 1
+        sortGeneration &+= 1
+        isBackgroundSortRunning = false
+        lastBackgroundSortTrigger = nil
         results = []
         displayed = []
         isSearching = false
@@ -213,6 +229,12 @@ final class SearchSession {
     private func startSearch() {
         debounceTask?.cancel()
         searchTask?.cancel()
+        sortTask?.cancel()
+        sortTask = nil
+        searchGeneration &+= 1
+        sortGeneration &+= 1
+        isBackgroundSortRunning = false
+        lastBackgroundSortTrigger = nil
         regexError = nil
 
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -255,6 +277,7 @@ final class SearchSession {
             isGlobalScope: scope == .global
         )
 
+        let activeSearchGen = searchGeneration
         lastUsedSpotlight = SearchEngine.shouldUseSpotlight(for: request)
         results = []
         displayed = []
@@ -265,15 +288,36 @@ final class SearchSession {
 
         searchTask = Task { [weak self] in
             for await event in SearchEngine.search(request) {
-                guard let self, !Task.isCancelled else { return }
+                guard let self, !Task.isCancelled, self.searchGeneration == activeSearchGen else { return }
                 switch event {
                 case .batch(let hits):
                     self.results.append(contentsOf: hits)
-                    self.resort()
+                    self.scheduleThrottledSort(for: activeSearchGen)
                 case .finished(let scanned, let truncated):
                     self.scannedCount = scanned
                     self.truncated = truncated
-                    self.isSearching = false
+                    self.sortTask?.cancel()
+                    self.sortTask = nil
+                    self.isBackgroundSortRunning = false
+                    if self.results.isEmpty {
+                        self.displayed = []
+                        self.isSearching = false
+                    } else {
+                        self.sortGeneration &+= 1
+                        let finalSortGen = self.sortGeneration
+                        let snapshot = self.results
+                        let key = self.sortKey
+                        let ascending = self.sortAscending
+                        let sorted = await Task.detached(priority: .userInitiated) {
+                            Self.sortHits(snapshot, key: key, ascending: ascending)
+                        }.value
+                        guard !Task.isCancelled,
+                              self.searchGeneration == activeSearchGen,
+                              self.sortGeneration == finalSortGen
+                        else { return }
+                        self.displayed = sorted
+                        self.isSearching = false
+                    }
                 }
             }
         }
@@ -281,33 +325,129 @@ final class SearchSession {
 
     // MARK: - Sorting
 
+    private func scheduleThrottledSort(for activeSearchGen: UInt64) {
+        let now = ContinuousClock.now
+        let isFirstDisplay = lastBackgroundSortTrigger == nil
+        if !isFirstDisplay {
+            guard !isBackgroundSortRunning,
+                  let last = lastBackgroundSortTrigger,
+                  now - last >= .milliseconds(180)
+            else { return }
+        }
+        lastBackgroundSortTrigger = now
+        startBackgroundSort(activeSearchGen: activeSearchGen)
+    }
+
     private func resort() {
+        let snapshot = results
+        guard snapshot.count > 1 else {
+            sortTask?.cancel()
+            sortTask = nil
+            sortGeneration &+= 1
+            isBackgroundSortRunning = false
+            displayed = snapshot
+            return
+        }
+        if snapshot.count <= 512 {
+            sortTask?.cancel()
+            sortTask = nil
+            sortGeneration &+= 1
+            isBackgroundSortRunning = false
+            displayed = Self.sortHits(snapshot, key: sortKey, ascending: sortAscending)
+            return
+        }
+        startBackgroundSort(activeSearchGen: searchGeneration)
+    }
+
+    private func startBackgroundSort(activeSearchGen: UInt64) {
+        sortTask?.cancel()
+        sortGeneration &+= 1
+        let targetSortGen = sortGeneration
+        let snapshot = results
+        let key = sortKey
         let ascending = sortAscending
-        displayed = results.sorted { lhs, rhs in
-            let order = compare(lhs, rhs)
-            if order == .orderedSame {
-                return lhs.url.path < rhs.url.path
-            }
-            return ascending ? order == .orderedAscending : order == .orderedDescending
+        isBackgroundSortRunning = true
+
+        sortTask = Task { [weak self] in
+            let sorted = await Task.detached(priority: .userInitiated) {
+                Self.sortHits(snapshot, key: key, ascending: ascending)
+            }.value
+            guard let self,
+                  !Task.isCancelled,
+                  self.searchGeneration == activeSearchGen,
+                  self.sortGeneration == targetSortGen
+            else { return }
+            self.displayed = sorted
+            self.isBackgroundSortRunning = false
         }
     }
 
-    private func compare(_ lhs: SearchHit, _ rhs: SearchHit) -> ComparisonResult {
-        switch sortKey {
+    nonisolated private static func sortHits(
+        _ hits: [SearchHit],
+        key: SortKey,
+        ascending: Bool
+    ) -> [SearchHit] {
+        guard hits.count > 1 else { return hits }
+        var indices = Array(hits.indices)
+
+        switch key {
         case .name:
-            return lhs.name.localizedStandardCompare(rhs.name)
+            indices.sort { l, r in
+                let lhs = hits[l]
+                let rhs = hits[r]
+                if lhs.name != rhs.name {
+                    let order = lhs.name.localizedStandardCompare(rhs.name)
+                    if order != .orderedSame {
+                        return ascending ? order == .orderedAscending : order == .orderedDescending
+                    }
+                }
+                return lhs.path < rhs.path
+            }
+
         case .location:
-            return lhs.parentPath.localizedStandardCompare(rhs.parentPath)
+            let parents = hits.map(\.parentPath)
+            indices.sort { l, r in
+                let lp = parents[l]
+                let rp = parents[r]
+                if lp != rp {
+                    let order = lp.localizedStandardCompare(rp)
+                    if order != .orderedSame {
+                        return ascending ? order == .orderedAscending : order == .orderedDescending
+                    }
+                }
+                return hits[l].path < hits[r].path
+            }
+
         case .size:
-            let left = lhs.fileSize ?? -1
-            let right = rhs.fileSize ?? -1
-            if left == right { return .orderedSame }
-            return left < right ? .orderedAscending : .orderedDescending
+            indices.sort { l, r in
+                let lhs = hits[l]
+                let rhs = hits[r]
+                let left = lhs.fileSize ?? -1
+                let right = rhs.fileSize ?? -1
+                if left != right {
+                    return ascending ? left < right : left > right
+                }
+                return lhs.path < rhs.path
+            }
+
         case .date:
-            let left = lhs.modificationDate ?? .distantPast
-            let right = rhs.modificationDate ?? .distantPast
-            if left == right { return .orderedSame }
-            return left < right ? .orderedAscending : .orderedDescending
+            indices.sort { l, r in
+                let lhs = hits[l]
+                let rhs = hits[r]
+                let left = lhs.modificationDate ?? .distantPast
+                let right = rhs.modificationDate ?? .distantPast
+                if left != right {
+                    return ascending ? left < right : left > right
+                }
+                return lhs.path < rhs.path
+            }
         }
+
+        var sorted: [SearchHit] = []
+        sorted.reserveCapacity(hits.count)
+        for idx in indices {
+            sorted.append(hits[idx])
+        }
+        return sorted
     }
 }

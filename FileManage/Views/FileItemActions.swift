@@ -30,6 +30,7 @@ struct FileContextMenu: View {
             Divider()
         }
 
+        let resolvedTargets = targets
         let settings = app.settings
         let items = settings.contextMenuItems.filter(\.isEnabled).filter { item in
             switch item.id {
@@ -38,7 +39,7 @@ struct FileContextMenu: View {
             case .addToFavorites:
                 return entry.isBrowsableDirectory
             case .unzip:
-                return targets.count == 1 && ArchiveExtractor.canExtract(entry.url)
+                return resolvedTargets.count == 1 && ArchiveExtractor.canExtract(entry.url)
             case .rename:
                 return true
             default:
@@ -53,14 +54,13 @@ struct FileContextMenu: View {
             if index > 0 && index == firstDestructiveIndex {
                 Divider()
             }
-            menuItem(item.id)
+            menuItem(item.id, targets: resolvedTargets)
         }
     }
 
     @ViewBuilder
-    private func menuItem(_ item: ContextMenuItemID) -> some View {
+    private func menuItem(_ item: ContextMenuItemID, targets resolvedTargets: [FileEntry]) -> some View {
         let settings = app.settings
-        let resolvedTargets = targets
         switch item {
         case .open:
             Button("打开") { app.actions.open(resolvedTargets, in: browser) }
@@ -295,17 +295,21 @@ struct FileItemInteractionModifier: ViewModifier {
     let onActivate: () -> Void
 
     func body(content: Content) -> some View {
-        if isRenaming {
-            content
-        } else {
-            content
-                .onDrag { FileDragItem.provider(for: browser.draggedURLs(for: entry, in: column)) }
-                .onDrop(of: Self.dropTypes, isTargeted: nil) { providers in
-                    guard acceptsDrop, entry.isBrowsableDirectory else { return false }
-                    return acceptDrop(providers, into: entry.url, app: app, browser: browser)
+        content
+            .onDrag {
+                guard !isRenaming else { return NSItemProvider() }
+                return FileDragItem.provider(for: browser.draggedURLs(for: entry, in: column))
+            }
+            .onDrop(of: Self.dropTypes, isTargeted: nil) { providers in
+                guard !isRenaming, acceptsDrop, entry.isBrowsableDirectory else { return false }
+                return acceptDrop(providers, into: entry.url, app: app, browser: browser)
+            }
+            .simultaneousGesture(
+                TapGesture(count: 2).onEnded {
+                    guard !isRenaming else { return }
+                    onActivate()
                 }
-                .simultaneousGesture(TapGesture(count: 2).onEnded(onActivate))
-        }
+            )
     }
 
     static let dropTypes: [UTType] = [

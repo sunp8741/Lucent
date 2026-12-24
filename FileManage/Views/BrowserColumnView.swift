@@ -13,7 +13,7 @@ struct BrowserColumnView: View {
     var pane: TabItem.Pane? = nil
     @FocusState.Binding var focusedColumnID: UUID?
     @State private var scrollTarget: URL?
-    @State private var anchorView: NSView?
+    @State private var anchorBox = WeakNSViewBox()
     @State private var typeAhead = TypeAheadController()
     let onFocusMove: (MoveDirection) -> Void
 
@@ -53,7 +53,7 @@ struct BrowserColumnView: View {
             // 选中项可能是刚加载出来的，等 List 完成一次布局后再滚动。
             try? await Task.sleep(for: .milliseconds(60))
             if let row = visibleEntries.firstIndex(where: { $0.url.hasSameFileLocation(as: request) }) {
-                ListScrollHelper.scrollToRow(row, rowCount: visibleEntries.count, anchorView: anchorView)
+                ListScrollHelper.scrollToRow(row, rowCount: visibleEntries.count, anchorView: anchorBox.view)
             }
             scrollTarget = request
             effectiveBrowser.consumeScrollRequest(in: column.id)
@@ -170,7 +170,6 @@ struct BrowserColumnView: View {
                     onRenameCancel: { app.cancelInlineRename() }
                 )
                 .tag(entry.url)
-                .id(entry.url)
                 .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 8))
                 .listRowSeparator(.hidden)
                 .contextMenu {
@@ -195,7 +194,7 @@ struct BrowserColumnView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(ListAnchorReader { view in
-            anchorView = view
+            anchorBox.view = view
         })
         .contextMenu { backgroundMenu }
         .onDrop(of: Self.dropContentTypes, isTargeted: nil) { providers in
@@ -259,7 +258,7 @@ struct BrowserColumnView: View {
 
         let matched = visibleEntries[index]
         effectiveBrowser.updateSelection([matched.url], in: column.id)
-        ListScrollHelper.scrollToRow(index, rowCount: visibleEntries.count, anchorView: anchorView)
+        ListScrollHelper.scrollToRow(index, rowCount: visibleEntries.count, anchorView: anchorBox.view)
         scrollTarget = matched.url
         return .handled
     }

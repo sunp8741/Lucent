@@ -331,7 +331,7 @@ struct SearchWindowView: View {
 
         return HStack(spacing: 0) {
             HStack(spacing: 7) {
-                Image(nsImage: IconProvider.icon(for: hit.url))
+                Image(nsImage: IconProvider.icon(for: hit.fileEntry))
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)

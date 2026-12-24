@@ -96,24 +96,40 @@ enum ListScrollHelper {
     }
 }
 
+/// 弱持有 NSView，避免 SwiftUI @State 与 ListAnchorReader 闭包形成自环泄漏。
+@MainActor
+final class WeakNSViewBox {
+    weak var view: NSView?
+}
+
 /// 捕获 SwiftUI 列表所在区域的 NSView 引用，供 ListScrollHelper 精确定位底层 NSTableView。
 struct ListAnchorReader: NSViewRepresentable {
-    var onResolve: (NSView) -> Void
+    var onResolve: (NSView?) -> Void
 
-    func makeNSView(context: Context) -> NSView {
+    func makeNSView(context: Context) -> AnchorView {
         let view = AnchorView()
         view.onWindowReady = onResolve
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        if let anchor = nsView as? AnchorView {
-            anchor.onWindowReady = onResolve
-        }
+    func updateNSView(_ nsView: AnchorView, context: Context) {
+        nsView.onWindowReady = onResolve
     }
 
-    private final class AnchorView: NSView {
-        var onWindowReady: ((NSView) -> Void)?
+    static func dismantleNSView(_ nsView: AnchorView, coordinator: ()) {
+        nsView.onWindowReady = nil
+    }
+
+    final class AnchorView: NSView {
+        var onWindowReady: ((NSView?) -> Void)?
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil {
+                onWindowReady?(nil)
+                onWindowReady = nil
+            }
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()

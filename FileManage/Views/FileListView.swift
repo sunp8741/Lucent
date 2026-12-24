@@ -2,23 +2,18 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 访达式列表视图：可排序的列头 + 可就地展开的文件夹树。
+/// 访达式列表视图：可排序的列头 + 基于原生 NSTableView 真虚拟化复用的可展开文件夹树。
 struct FileListView: View {
     @Environment(AppState.self) private var app
-    @Environment(\.appearsActive) private var appearsActive
 
     let browser: BrowserModel
     var tab: TabItem? = nil
     var pane: TabItem.Pane? = nil
 
-    @FocusState private var isFocused: Bool
     @State private var dateWidth: CGFloat = 140
     @State private var sizeWidth: CGFloat = 84
     @State private var kindWidth: CGFloat = 110
     @State private var listWidth: CGFloat = 0
-    @State private var scrollTarget: URL?
-    @State private var anchorView: NSView?
-    @State private var typeAhead = TypeAheadController()
 
     private var settings: AppSettings { app.settings }
 
@@ -32,13 +27,6 @@ struct FileListView: View {
         return all.filter { row in
             if case .entry(let entry) = row.content { return !entry.isHidden }
             return true
-        }
-    }
-
-    private var visibleEntryItems: [FileEntry] {
-        rows.compactMap { row in
-            if case .entry(let entry) = row.content { return entry }
-            return nil
         }
     }
 
@@ -56,32 +44,6 @@ struct FileListView: View {
             }
         )
         .background(Color(nsColor: .controlBackgroundColor))
-        .onChange(of: browser.focusRequest) { _, request in
-            guard let request, request == browser.activeColumn?.id else { return }
-            if let tab, let pane, tab.isDualPane, tab.activePane != pane {
-                return
-            }
-            isFocused = true
-            browser.focusRequest = nil
-        }
-        .task(id: browser.activeColumn?.scrollRequest) {
-            guard let request = browser.activeColumn?.scrollRequest else { return }
-            // 等 List 完成一次布局后再滚动到目标。
-            try? await Task.sleep(for: .milliseconds(60))
-
-            let targetRow = rows.firstIndex { row in
-                if case .entry(let entry) = row.content { return entry.url.hasSameFileLocation(as: request) }
-                return false
-            }
-            if let targetRow {
-                ListScrollHelper.scrollToRow(targetRow, rowCount: rows.count, anchorView: anchorView)
-            }
-            scrollTarget = request
-
-            if let columnID = browser.activeColumn?.id {
-                browser.consumeScrollRequest(in: columnID)
-            }
-        }
     }
 
     // MARK: - Header
@@ -222,250 +184,44 @@ struct FileListView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contextMenu { backgroundMenu }
         } else {
-            list
+            let activeColumn = browser.activeColumn
+            let renamingPath: String? = {
+                guard let ctx = app.renamingContext, ctx.targetBrowser === browser else { return nil }
+                return ctx.entry.canonicalPath
+            }()
+            FileListTableView(
+                app: app,
+                browser: browser,
+                tab: tab,
+                pane: pane,
+                directory: directory,
+                rows: rows,
+                dataFingerprint: FileListDataFingerprint(
+                    columnID: activeColumn?.id,
+                    entriesRevision: activeColumn?.entriesRevision ?? 0,
+                    expansionRevision: browser.expansionRevision,
+                    showHiddenFiles: settings.showHiddenFiles
+                ),
+                selectionPaths: activeColumn?.selectionPaths ?? [],
+                scrollRequest: activeColumn?.scrollRequest,
+                focusRequest: browser.focusRequest,
+                renamingPath: renamingPath,
+                cutURLs: app.clipboard.cutURLs,
+                layout: FileListColumnLayout(
+                    horizontalInset: horizontalInset,
+                    columnHandleWidth: columnHandleWidth,
+                    dateWidth: dateWidth,
+                    sizeWidth: sizeWidth,
+                    kindWidth: kindWidth
+                ),
+                appearance: FileListAppearance(
+                    iconSize: settings.iconSize,
+                    showFileExtensions: settings.showFileExtensions,
+                    dateFormatStyle: settings.dateFormatStyle,
+                    showAlternatingRows: settings.showAlternatingRows
+                )
+            )
         }
-    }
-
-    private var list: some View {
-        List(selection: selectionBinding) {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                rowView(row, index: index)
-            }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(ListAnchorReader { view in
-            anchorView = view
-        })
-        .contextMenu { backgroundMenu }
-        .onDrop(of: FileItemInteractionModifier.dropTypes, isTargeted: nil) { providers in
-            acceptDrop(providers, into: directory, app: app, browser: browser)
-        }
-        .focused($isFocused)
-        .onKeyPress(.space) {
-            guard app.renamingContext == nil,
-                  !(NSApp.keyWindow?.firstResponder is NSTextView),
-                  let selection = browser.activeSelection
-            else { return .ignored }
-            app.actions.preview(selection)
-            return .handled
-        }
-        .onKeyPress(.return) {
-            guard app.renamingContext == nil,
-                  !(NSApp.keyWindow?.firstResponder is NSTextView)
-            else { return .ignored }
-            let entries = browser.activeSelectionEntries
-            guard !entries.isEmpty else { return .ignored }
-            if settings.returnKeyAction == .rename, entries.count == 1, let single = entries.first {
-                app.beginRenaming(single, in: browser)
-            } else {
-                app.actions.open(entries, in: browser)
-            }
-            return .handled
-        }
-        .onKeyPress(.leftArrow) {
-            guard app.renamingContext == nil,
-                  !(NSApp.keyWindow?.firstResponder is NSTextView),
-                  let selection = browser.activeSelection
-            else { return .ignored }
-            if selection.isBrowsableDirectory, browser.isExpanded(selection.url) {
-                browser.toggleExpanded(selection.url)
-            } else {
-                browser.focusPreviousColumn()
-            }
-            return .handled
-        }
-        .onKeyPress(.rightArrow) {
-            guard app.renamingContext == nil,
-                  !(NSApp.keyWindow?.firstResponder is NSTextView),
-                  let selection = browser.activeSelection
-            else { return .ignored }
-            if selection.isBrowsableDirectory, !browser.isExpanded(selection.url) {
-                browser.toggleExpanded(selection.url)
-            } else {
-                app.actions.open(selection, in: browser)
-            }
-            return .handled
-        }
-        .onKeyPress(phases: .down) { press in
-            handleTypeAhead(press)
-        }
-        .scrollPosition(id: $scrollTarget, anchor: .center)
-    }
-
-    @ViewBuilder
-    private func rowView(_ row: BrowserModel.VisibleRow, index: Int) -> some View {
-        let altBackground = (settings.showAlternatingRows && index.isMultiple(of: 2))
-            ? Color.primary.opacity(0.025)
-            : Color.clear
-
-        switch row.content {
-        case .loading:
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.mini)
-                Text("正在读取…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, CGFloat(row.depth) * 16 + 15)
-            .listRowInsets(EdgeInsets(top: 1, leading: horizontalInset, bottom: 1, trailing: horizontalInset))
-            .listRowSeparator(.hidden)
-            .listRowBackground(altBackground)
-        case .entry(let entry):
-            let isRenaming = app.isInlineRenaming(entry, in: browser)
-            entryRow(entry, depth: row.depth, isRenaming: isRenaming)
-                .tag(entry.url)
-                .id(entry.url)
-                .listRowInsets(EdgeInsets(top: 1, leading: horizontalInset, bottom: 1, trailing: horizontalInset))
-                .listRowSeparator(.hidden)
-                .listRowBackground(altBackground)
-                .contextMenu {
-                    FileContextMenu(
-                        entry: entry,
-                        browser: browser,
-                        tab: tab,
-                        pane: pane,
-                        column: browser.activeColumn
-                    )
-                }
-                .fileItemInteraction(
-                    entry: entry,
-                    browser: browser,
-                    column: browser.activeColumn,
-                    acceptsDrop: true,
-                    isRenaming: isRenaming
-                ) {
-                    app.actions.open(entry, in: browser)
-                }
-        }
-    }
-
-    private func entryRow(_ entry: FileEntry, depth: Int, isRenaming: Bool) -> some View {
-        // 蓝色高亮只出现在列表获得焦点时，此时文字反白；失焦的灰底选中保持正文色。
-        let emphasized = isFocused
-            && appearsActive
-            && browser.activeColumn?.selection.contains(entry.url) == true
-        let isCut = app.clipboard.isCut(entry.url)
-        let rowOpacity: Double = isCut ? 0.45 : (entry.isHidden ? 0.6 : 1.0)
-
-        return HStack(spacing: 0) {
-            HStack(spacing: 5) {
-                Color.clear.frame(width: CGFloat(depth) * 16, height: 1)
-                disclosure(for: entry, emphasized: emphasized)
-                Image(nsImage: IconProvider.icon(for: entry.url))
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: settings.iconSize.dimension, height: settings.iconSize.dimension)
-
-                if isRenaming {
-                    InlineRenameField(
-                        initialName: entry.name,
-                        isDirectory: entry.isBrowsableDirectory,
-                        onCommit: { newName in app.commitInlineRename(newName) },
-                        onCancel: { app.cancelInlineRename() }
-                    )
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    Text(entry.displayName(includingExtension: settings.showFileExtensions))
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color.rowText(emphasized: emphasized))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    if !entry.tagNames.isEmpty {
-                        FinderTagDots(tagNames: entry.tagNames)
-                    }
-                }
-                Spacer(minLength: 4)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Spacer().frame(width: columnHandleWidth)
-            Text(listDateText(entry.modificationDate, style: settings.dateFormatStyle))
-                .foregroundStyle(Color.rowSecondaryText(emphasized: emphasized))
-                .monospacedDigit()
-                .lineLimit(1)
-                .frame(width: dateWidth, alignment: .leading)
-
-            Spacer().frame(width: columnHandleWidth)
-            Text(listSizeText(for: entry))
-                .foregroundStyle(Color.rowSecondaryText(emphasized: emphasized))
-                .monospacedDigit()
-                .lineLimit(1)
-                .frame(width: sizeWidth, alignment: .trailing)
-
-            Spacer().frame(width: columnHandleWidth)
-            Text(listKindText(for: entry))
-                .foregroundStyle(Color.rowSecondaryText(emphasized: emphasized))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(width: kindWidth, alignment: .leading)
-        }
-        .font(.system(size: 12))
-        .opacity(rowOpacity)
-        .padding(.vertical, min(settings.iconSize.rowVerticalPadding, 4))
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private func disclosure(for entry: FileEntry, emphasized: Bool) -> some View {
-        if entry.isBrowsableDirectory {
-            Button {
-                browser.toggleExpanded(entry.url)
-            } label: {
-                Image(systemName: browser.isExpanded(entry.url) ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(emphasized ? Color.white.opacity(0.85) : Color.secondary)
-                    .frame(width: 12, height: 12)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        } else {
-            Color.clear.frame(width: 12, height: 12)
-        }
-    }
-
-    private func handleTypeAhead(_ press: KeyPress) -> KeyPress.Result {
-        guard app.renamingContext == nil,
-              let chars = TypeAheadController.extractCharacter(from: press),
-              let columnID = browser.activeColumn?.id
-        else { return .ignored }
-
-        let prefix = typeAhead.append(chars)
-        guard let matched = TypeAheadController.match(
-            prefix: prefix,
-            in: visibleEntryItems,
-            showsExtension: settings.showFileExtensions
-        ) else {
-            return .handled
-        }
-
-        browser.updateSelection([matched.url], in: columnID)
-        if let rowIndex = rows.firstIndex(where: {
-            if case .entry(let entry) = $0.content {
-                return entry.url.hasSameFileLocation(as: matched.url)
-            }
-            return false
-        }) {
-            ListScrollHelper.scrollToRow(rowIndex, rowCount: rows.count, anchorView: anchorView)
-        }
-        scrollTarget = matched.url
-        return .handled
-    }
-
-    private var selectionBinding: Binding<Set<URL>> {
-        Binding(
-            get: { browser.activeColumn?.selection ?? [] },
-            set: { newValue in
-                if let tab, let pane, tab.isDualPane {
-                    tab.activePane = pane
-                }
-                guard let columnID = browser.activeColumn?.id else { return }
-                browser.updateSelection(newValue, in: columnID)
-            }
-        )
     }
 
     // MARK: - Menus
@@ -473,6 +229,1269 @@ struct FileListView: View {
     private var backgroundMenu: some View {
         DirectoryBackgroundMenu(directory: directory, browser: browser) {
             browser.reloadAll()
+        }
+    }
+}
+
+// MARK: - AppKit Virtualized Table View
+
+private struct FileListDataFingerprint: Equatable {
+    let columnID: UUID?
+    let entriesRevision: UInt64
+    let expansionRevision: UInt64
+    let showHiddenFiles: Bool
+}
+
+private struct FileListColumnLayout: Equatable {
+    let horizontalInset: CGFloat
+    let columnHandleWidth: CGFloat
+    let dateWidth: CGFloat
+    let sizeWidth: CGFloat
+    let kindWidth: CGFloat
+}
+
+private struct FileListAppearance: Equatable {
+    let iconSize: IconSize
+    let showFileExtensions: Bool
+    let dateFormatStyle: DateFormatStyle
+    let showAlternatingRows: Bool
+
+    var rowHeight: CGFloat {
+        max(iconSize.dimension, 18) + min(iconSize.rowVerticalPadding, 4) * 2 + 2
+    }
+}
+
+private struct FileListTableView: NSViewRepresentable {
+    let app: AppState
+    let browser: BrowserModel
+    let tab: TabItem?
+    let pane: TabItem.Pane?
+    let directory: URL
+    let rows: [BrowserModel.VisibleRow]
+    let dataFingerprint: FileListDataFingerprint
+    let selectionPaths: Set<String>
+    let scrollRequest: URL?
+    let focusRequest: UUID?
+    let renamingPath: String?
+    let cutURLs: [URL]
+    let layout: FileListColumnLayout
+    let appearance: FileListAppearance
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+
+        let tableView = FileListNSTableView()
+        tableView.headerView = nil
+        tableView.style = .plain
+        tableView.backgroundColor = .clear
+        tableView.usesAlternatingRowBackgroundColors = false
+        tableView.intercellSpacing = NSSize(width: 0, height: 0)
+        tableView.rowHeight = appearance.rowHeight
+        tableView.allowsMultipleSelection = true
+        tableView.allowsEmptySelection = true
+        tableView.allowsColumnSelection = false
+        tableView.allowsColumnReordering = false
+        tableView.allowsColumnResizing = false
+        tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        tableView.focusRingType = .none
+        tableView.draggingDestinationFeedbackStyle = .regular
+
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("main"))
+        column.resizingMask = .autoresizingMask
+        tableView.addTableColumn(column)
+
+        tableView.registerForDraggedTypes([
+            .fileURL,
+            NSPasteboard.PasteboardType(FileDragItem.multiFileType)
+        ])
+        tableView.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
+        tableView.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
+
+        let coordinator = context.coordinator
+        coordinator.tableView = tableView
+        tableView.dataSource = coordinator
+        tableView.delegate = coordinator
+        tableView.target = coordinator
+        tableView.doubleAction = #selector(Coordinator.handleDoubleClick(_:))
+        tableView.coordinator = coordinator
+
+        scrollView.documentView = tableView
+        coordinator.sync(from: self)
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.sync(from: self)
+    }
+
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+        if let tableView = scrollView.documentView as? FileListNSTableView {
+            tableView.dataSource = nil
+            tableView.delegate = nil
+            tableView.target = nil
+            tableView.doubleAction = nil
+            tableView.coordinator = nil
+        }
+        coordinator.tearDown()
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+        weak var tableView: FileListNSTableView?
+        weak var app: AppState?
+        weak var browser: BrowserModel?
+        weak var tab: TabItem?
+        var pane: TabItem.Pane?
+        var directory: URL = FileManager.default.homeDirectoryForCurrentUser
+
+        var rows: [BrowserModel.VisibleRow] = []
+        private var rowIndexByPath: [String: Int] = [:]
+        private var lastDataFingerprint: FileListDataFingerprint?
+        private var lastLayout: FileListColumnLayout?
+        private var lastAppearance: FileListAppearance?
+        private var lastAppliedSelectionPaths: Set<String> = []
+        private var lastRenamingPath: String?
+        private var lastCutPaths: Set<String> = []
+        private var isSyncingSelection = false
+        private let typeAhead = TypeAheadController()
+
+        private var layout = FileListColumnLayout(
+            horizontalInset: 10,
+            columnHandleWidth: 7,
+            dateWidth: 140,
+            sizeWidth: 84,
+            kindWidth: 110
+        )
+        private var appearance = FileListAppearance(
+            iconSize: .small,
+            showFileExtensions: true,
+            dateFormatStyle: .relative,
+            showAlternatingRows: false
+        )
+        private var renamingPath: String?
+        private var cutPaths: Set<String> = []
+
+        func tearDown() {
+            rows = []
+            rowIndexByPath = [:]
+            tableView = nil
+            app = nil
+            browser = nil
+            tab = nil
+        }
+
+        func sync(from view: FileListTableView) {
+            self.app = view.app
+            self.browser = view.browser
+            self.tab = view.tab
+            self.pane = view.pane
+            self.directory = view.directory
+
+            guard let tableView else { return }
+
+            let dataChanged = lastDataFingerprint != view.dataFingerprint
+            let layoutChanged = lastLayout != view.layout
+            let appearanceChanged = lastAppearance != view.appearance
+            let renamingChanged = lastRenamingPath != view.renamingPath
+            let newCutPaths = view.cutURLs.isEmpty ? Set<String>() : Set(view.cutURLs.map(\.canonicalFilePath))
+            let cutChanged = lastCutPaths != newCutPaths
+
+            self.layout = view.layout
+            self.appearance = view.appearance
+            self.renamingPath = view.renamingPath
+            self.cutPaths = newCutPaths
+
+            if appearanceChanged && tableView.rowHeight != view.appearance.rowHeight {
+                tableView.rowHeight = view.appearance.rowHeight
+            }
+
+            if dataChanged {
+                self.rows = view.rows
+                self.rowIndexByPath = [:]
+                self.lastDataFingerprint = view.dataFingerprint
+                self.lastLayout = view.layout
+                self.lastAppearance = view.appearance
+                self.lastRenamingPath = view.renamingPath
+                self.lastCutPaths = newCutPaths
+
+                isSyncingSelection = true
+                tableView.reloadData()
+                isSyncingSelection = false
+                applySelection(view.selectionPaths, force: true)
+            } else {
+                if appearanceChanged || renamingChanged || cutChanged {
+                    self.lastAppearance = view.appearance
+                    self.lastRenamingPath = view.renamingPath
+                    self.lastCutPaths = newCutPaths
+                    self.lastLayout = view.layout
+                    reconfigureVisibleRows()
+                } else if layoutChanged {
+                    self.lastLayout = view.layout
+                    relayoutVisibleRows()
+                }
+
+                if view.selectionPaths != lastAppliedSelectionPaths {
+                    applySelection(view.selectionPaths, force: false)
+                }
+            }
+
+            if renamingChanged, let targetPath = view.renamingPath, let idx = indexForPath(targetPath) {
+                tableView.scrollRowToVisible(idx)
+                reconfigureVisibleRows()
+            }
+
+            if let request = view.scrollRequest {
+                let targetPath = request.canonicalFilePath
+                if let idx = indexForPath(targetPath) {
+                    tableView.scrollRowToVisible(idx)
+                }
+                if let columnID = view.browser.activeColumn?.id {
+                    DispatchQueue.main.async { [weak browser = view.browser] in
+                        browser?.consumeScrollRequest(in: columnID)
+                    }
+                }
+            }
+
+            if let focusRequest = view.focusRequest, focusRequest == view.browser.activeColumn?.id {
+                let matchesPane: Bool
+                if let tab = view.tab, let pane = view.pane, tab.isDualPane {
+                    matchesPane = tab.activePane == pane
+                } else {
+                    matchesPane = true
+                }
+                if matchesPane {
+                    DispatchQueue.main.async { [weak tableView, weak browser = view.browser] in
+                        if let tableView, let window = tableView.window {
+                            window.makeFirstResponder(tableView)
+                        }
+                        if browser?.focusRequest == focusRequest {
+                            browser?.focusRequest = nil
+                        }
+                    }
+                }
+            }
+        }
+
+        private func indexForPath(_ canonicalPath: String) -> Int? {
+            if rowIndexByPath.isEmpty && !rows.isEmpty {
+                var map = Dictionary<String, Int>(minimumCapacity: rows.count)
+                for (i, row) in rows.enumerated() {
+                    if case .entry(let entry) = row.content, map[entry.canonicalPath] == nil {
+                        map[entry.canonicalPath] = i
+                    }
+                }
+                rowIndexByPath = map
+            }
+            return rowIndexByPath[canonicalPath]
+        }
+
+        private func applySelection(_ selectionPaths: Set<String>, force: Bool) {
+            guard let tableView else { return }
+            guard force || selectionPaths != lastAppliedSelectionPaths else { return }
+            lastAppliedSelectionPaths = selectionPaths
+
+            var indexSet = IndexSet()
+            if !selectionPaths.isEmpty {
+                for path in selectionPaths {
+                    if let idx = indexForPath(path) {
+                        indexSet.insert(idx)
+                    }
+                }
+            }
+            guard tableView.selectedRowIndexes != indexSet else { return }
+            isSyncingSelection = true
+            tableView.selectRowIndexes(indexSet, byExtendingSelection: false)
+            isSyncingSelection = false
+        }
+
+        private func reconfigureVisibleRows() {
+            guard let tableView else { return }
+            tableView.enumerateAvailableRowViews { [weak self] rowView, row in
+                guard let self, row >= 0, row < self.rows.count else { return }
+                if let customRowView = rowView as? FileListTableRowView {
+                    let isAlt = self.appearance.showAlternatingRows && row.isMultiple(of: 2)
+                    if customRowView.isAlternatingRow != isAlt {
+                        customRowView.isAlternatingRow = isAlt
+                        customRowView.needsDisplay = true
+                    }
+                }
+                guard let cell = rowView.view(atColumn: 0) else { return }
+                if let entryCell = cell as? FileListRowCellView,
+                   case .entry(let entry) = self.rows[row].content {
+                    self.configureEntryCell(entryCell, entry: entry, depth: self.rows[row].depth)
+                }
+            }
+        }
+
+        private func relayoutVisibleRows() {
+            guard let tableView else { return }
+            let currentLayout = layout
+            tableView.enumerateAvailableRowViews { rowView, _ in
+                if let entryCell = rowView.view(atColumn: 0) as? FileListRowCellView {
+                    entryCell.applyLayout(currentLayout)
+                }
+            }
+        }
+
+        private func configureEntryCell(_ cell: FileListRowCellView, entry: FileEntry, depth: Int) {
+            let isExpanded = browser?.isExpanded(entry.url) ?? false
+            let isCut = cutPaths.contains(entry.canonicalPath)
+            let isRenaming = renamingPath == entry.canonicalPath
+            cell.configure(
+                entry: entry,
+                depth: depth,
+                isExpanded: isExpanded,
+                isCut: isCut,
+                isRenaming: isRenaming,
+                layout: layout,
+                appearance: appearance,
+                onToggleExpand: { [weak self] in
+                    self?.browser?.toggleExpanded(entry.url)
+                },
+                onRenameCommit: { [weak self] newName in
+                    self?.app?.commitInlineRename(newName) ?? true
+                },
+                onRenameCancel: { [weak self] in
+                    self?.app?.cancelInlineRename()
+                }
+            )
+        }
+
+        // MARK: - NSTableViewDataSource
+
+        func numberOfRows(in tableView: NSTableView) -> Int {
+            rows.count
+        }
+
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+            let id = NSUserInterfaceItemIdentifier("FileListRowView")
+            let rowView = (tableView.makeView(withIdentifier: id, owner: nil) as? FileListTableRowView)
+                ?? FileListTableRowView()
+            rowView.identifier = id
+            rowView.isAlternatingRow = appearance.showAlternatingRows && row.isMultiple(of: 2)
+            return rowView
+        }
+
+        func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+            guard row >= 0, row < rows.count else { return nil }
+            let item = rows[row]
+            switch item.content {
+            case .loading:
+                let id = NSUserInterfaceItemIdentifier("FileListLoadingCell")
+                let cell = (tableView.makeView(withIdentifier: id, owner: nil) as? FileListLoadingCellView)
+                    ?? FileListLoadingCellView()
+                cell.identifier = id
+                cell.configure(depth: item.depth, horizontalInset: layout.horizontalInset)
+                return cell
+
+            case .entry(let entry):
+                let id = NSUserInterfaceItemIdentifier("FileListEntryCell")
+                let cell = (tableView.makeView(withIdentifier: id, owner: nil) as? FileListRowCellView)
+                    ?? FileListRowCellView()
+                cell.identifier = id
+                configureEntryCell(cell, entry: entry, depth: item.depth)
+                return cell
+            }
+        }
+
+        func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+            guard row >= 0, row < rows.count else { return false }
+            if case .entry = rows[row].content { return true }
+            return false
+        }
+
+        func tableViewSelectionDidChange(_ notification: Notification) {
+            guard !isSyncingSelection,
+                  let tableView,
+                  let browser,
+                  let columnID = browser.activeColumn?.id
+            else { return }
+
+            let selectedIndexes = tableView.selectedRowIndexes
+            var selectedURLs = Set<URL>(minimumCapacity: selectedIndexes.count)
+            var selectedPaths = Set<String>(minimumCapacity: selectedIndexes.count)
+            for idx in selectedIndexes where idx >= 0 && idx < rows.count {
+                if case .entry(let entry) = rows[idx].content {
+                    selectedURLs.insert(entry.url)
+                    selectedPaths.insert(entry.canonicalPath)
+                }
+            }
+            guard !selectedURLs.isEmpty else { return }
+            lastAppliedSelectionPaths = selectedPaths
+
+            if let tab, let pane, tab.isDualPane {
+                tab.activePane = pane
+            }
+            // 延后到下一个主队列回合回写 SwiftUI/Observation 状态，彻底杜绝 NSTableView delegate 重入警告。
+            DispatchQueue.main.async { [weak browser] in
+                browser?.updateSelection(selectedURLs, in: columnID)
+            }
+        }
+
+        // MARK: - Actions & Keyboard
+
+        @objc func handleDoubleClick(_ sender: Any?) {
+            guard let tableView, let app, let browser, app.renamingContext == nil else { return }
+            let row = tableView.clickedRow
+            guard row >= 0, row < rows.count else { return }
+            if case .entry(let entry) = rows[row].content {
+                app.actions.open(entry, in: browser)
+            }
+        }
+
+        func activateDualPaneIfNeeded() {
+            if let tab, let pane, tab.isDualPane, tab.activePane != pane {
+                tab.activePane = pane
+            }
+        }
+
+        func selectAllEntries() {
+            guard let browser, let columnID = browser.activeColumn?.id else { return }
+            let entries = rows.compactMap { row -> FileEntry? in
+                if case .entry(let entry) = row.content { return entry }
+                return nil
+            }
+            guard !entries.isEmpty else { return }
+            browser.selectAll(entries: entries, in: columnID)
+        }
+
+        func handleKeyDown(_ event: NSEvent) -> Bool {
+            guard let app, let browser,
+                  app.renamingContext == nil,
+                  !(tableView?.window?.firstResponder is NSTextView)
+            else { return false }
+
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+
+            switch event.keyCode {
+            case 49 where modifiers.isEmpty: // Space
+                guard let selection = browser.activeSelection else { return false }
+                app.actions.preview(selection)
+                return true
+
+            case 36 where modifiers.isEmpty, 76 where modifiers.isEmpty: // Return / Enter
+                let entries = browser.activeSelectionEntries
+                guard !entries.isEmpty else { return false }
+                if app.settings.returnKeyAction == .rename, entries.count == 1, let single = entries.first {
+                    app.beginRenaming(single, in: browser)
+                } else {
+                    app.actions.open(entries, in: browser)
+                }
+                return true
+
+            case 123 where modifiers.isEmpty: // Left Arrow
+                guard let selection = browser.activeSelection else { return false }
+                if selection.isBrowsableDirectory, browser.isExpanded(selection.url) {
+                    browser.toggleExpanded(selection.url)
+                } else {
+                    browser.focusPreviousColumn()
+                }
+                return true
+
+            case 124 where modifiers.isEmpty: // Right Arrow
+                guard let selection = browser.activeSelection else { return false }
+                if selection.isBrowsableDirectory, !browser.isExpanded(selection.url) {
+                    browser.toggleExpanded(selection.url)
+                } else {
+                    app.actions.open(selection, in: browser)
+                }
+                return true
+
+            default:
+                break
+            }
+
+            // Type-ahead 快速定位（排除 ⌘/⌃/⌥ 快捷键、方向键/功能键与空格）
+            let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
+            guard event.modifierFlags.intersection(blocked).isEmpty,
+                  let chars = event.characters,
+                  !chars.isEmpty,
+                  chars != " ",
+                  chars.unicodeScalars.allSatisfy({
+                      !CharacterSet.controlCharacters.contains($0)
+                          && !CharacterSet.newlines.contains($0)
+                          && !($0.value >= 0xF700 && $0.value <= 0xF8FF)
+                  }),
+                  let columnID = browser.activeColumn?.id
+            else {
+                return false
+            }
+
+            let prefix = typeAhead.append(chars)
+            let visibleEntries = rows.compactMap { row -> FileEntry? in
+                if case .entry(let entry) = row.content { return entry }
+                return nil
+            }
+            guard let matched = TypeAheadController.match(
+                prefix: prefix,
+                in: visibleEntries,
+                showsExtension: app.settings.showFileExtensions
+            ) else {
+                return true
+            }
+            browser.updateSelection([matched.url], in: columnID)
+            if let idx = indexForPath(matched.canonicalPath) {
+                tableView?.scrollRowToVisible(idx)
+            }
+            return true
+        }
+
+        // MARK: - Drag & Drop
+
+        func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
+            guard app?.renamingContext == nil, row >= 0, row < rows.count else { return nil }
+            if case .entry(let entry) = rows[row].content {
+                return entry.url as NSURL
+            }
+            return nil
+        }
+
+        func tableView(
+            _ tableView: NSTableView,
+            validateDrop info: any NSDraggingInfo,
+            proposedRow row: Int,
+            proposedDropOperation dropOperation: NSTableView.DropOperation
+        ) -> NSDragOperation {
+            let pb = info.draggingPasteboard
+            guard pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+                || pb.types?.contains(NSPasteboard.PasteboardType(FileDragItem.multiFileType)) == true
+            else {
+                return []
+            }
+
+            if dropOperation == .on, row >= 0, row < rows.count,
+               case .entry(let entry) = rows[row].content,
+               entry.isBrowsableDirectory {
+                return NSEvent.modifierFlags.contains(.option) ? .copy : .move
+            }
+
+            tableView.setDropRow(-1, dropOperation: .on)
+            return NSEvent.modifierFlags.contains(.option) ? .copy : .move
+        }
+
+        func tableView(
+            _ tableView: NSTableView,
+            acceptDrop info: any NSDraggingInfo,
+            row: Int,
+            dropOperation: NSTableView.DropOperation
+        ) -> Bool {
+            guard let app, let browser else { return false }
+            let targetDir: URL
+            if dropOperation == .on, row >= 0, row < rows.count,
+               case .entry(let entry) = rows[row].content,
+               entry.isBrowsableDirectory {
+                targetDir = entry.url
+            } else {
+                targetDir = directory
+            }
+
+            let urls = extractDraggedFileURLs(from: info.draggingPasteboard)
+            guard !urls.isEmpty else { return false }
+
+            let flags = NSEvent.modifierFlags
+            let mode = FileTransferEngine.resolveDropMode(
+                sources: urls,
+                destinationDirectory: targetDir,
+                optionPressed: flags.contains(.option),
+                commandPressed: flags.contains(.command)
+            )
+            switch mode {
+            case .move:
+                app.actions.moveFiles(urls, into: targetDir, in: browser)
+            case .copy:
+                app.actions.copyFiles(urls, into: targetDir, in: browser, allowSameDirectory: true)
+            }
+            return true
+        }
+
+        private func extractDraggedFileURLs(from pasteboard: NSPasteboard) -> [URL] {
+            if let urls = pasteboard.readObjects(
+                forClasses: [NSURL.self],
+                options: [.urlReadingFileURLsOnly: true]
+            ) as? [URL], !urls.isEmpty {
+                return urls
+            }
+            let multiType = NSPasteboard.PasteboardType(FileDragItem.multiFileType)
+            if let paths = pasteboard.propertyList(forType: multiType) as? [String] {
+                return paths.map { URL(fileURLWithPath: $0) }
+            }
+            return []
+        }
+
+        // MARK: - Context Menus
+
+        func makeMenu(for event: NSEvent) -> NSMenu? {
+            guard let tableView, let app, let browser else { return nil }
+            activateDualPaneIfNeeded()
+            let point = tableView.convert(event.locationInWindow, from: nil)
+            let row = tableView.row(at: point)
+            if row >= 0, row < rows.count, case .entry(let entry) = rows[row].content {
+                return buildEntryMenu(for: entry, app: app, browser: browser)
+            }
+            return buildBackgroundMenu(app: app, browser: browser)
+        }
+
+        private func buildEntryMenu(for entry: FileEntry, app: AppState, browser: BrowserModel) -> NSMenu {
+            let menu = NSMenu()
+            let resolvedTargets = browser.targetEntries(for: entry, in: browser.activeColumn)
+            let settings = app.settings
+
+            if let tab, tab.isDualPane, let pane {
+                let targetLabel = pane == .left ? "右栏" : "左栏"
+                menu.addItem(makeMenuItem("复制到\(targetLabel)") { [weak self] in
+                    self?.transferToOtherPane(targets: resolvedTargets, from: pane, move: false)
+                })
+                menu.addItem(makeMenuItem("移动到\(targetLabel)") { [weak self] in
+                    self?.transferToOtherPane(targets: resolvedTargets, from: pane, move: true)
+                })
+                menu.addItem(.separator())
+            }
+
+            let items = settings.contextMenuItems.filter(\.isEnabled).filter { item in
+                switch item.id {
+                case .openWithCommand:
+                    return entry.isBrowsableDirectory && settings.openCommands.contains(where: \.isRunnable)
+                case .addToFavorites:
+                    return entry.isBrowsableDirectory
+                case .unzip:
+                    return resolvedTargets.count == 1 && ArchiveExtractor.canExtract(entry.url)
+                default:
+                    return true
+                }
+            }
+
+            let firstDestructiveIndex = items.firstIndex {
+                $0.id == .moveToTrash || $0.id == .deleteImmediately
+            }
+
+            for (index, item) in items.enumerated() {
+                if index > 0 && index == firstDestructiveIndex {
+                    menu.addItem(.separator())
+                }
+                switch item.id {
+                case .open:
+                    menu.addItem(makeMenuItem("打开") {
+                        app.actions.open(resolvedTargets, in: browser)
+                    })
+                case .openWith:
+                    let sub = NSMenu()
+                    let applications = app.actions.applications(for: entry)
+                    for application in applications.prefix(12) {
+                        let title = application.deletingPathExtension().lastPathComponent
+                        sub.addItem(makeMenuItem(title) {
+                            app.actions.open(entry, with: application)
+                        })
+                    }
+                    if applications.isEmpty {
+                        let empty = NSMenuItem(title: "没有可用的应用", action: nil, keyEquivalent: "")
+                        empty.isEnabled = false
+                        sub.addItem(empty)
+                    }
+                    sub.addItem(.separator())
+                    sub.addItem(makeMenuItem("其他…") { [weak self] in
+                        self?.chooseApplication(for: entry, app: app)
+                    })
+                    let parent = NSMenuItem(title: "打开方式", action: nil, keyEquivalent: "")
+                    parent.submenu = sub
+                    menu.addItem(parent)
+                case .openWithCommand:
+                    let sub = NSMenu()
+                    for command in settings.openCommands.filter(\.isRunnable) {
+                        let title = command.name.isEmpty ? command.command : command.name
+                        sub.addItem(makeMenuItem(title) {
+                            app.actions.runOpenCommand(command.command, in: entry.url)
+                        })
+                    }
+                    let parent = NSMenuItem(title: "用命令打开", action: nil, keyEquivalent: "")
+                    parent.submenu = sub
+                    menu.addItem(parent)
+                case .addToFavorites:
+                    if settings.isFavorite(entry.url) {
+                        menu.addItem(makeMenuItem("从收藏中移除") { settings.removeFavorite(entry.url) })
+                    } else {
+                        menu.addItem(makeMenuItem("添加到收藏") { settings.addFavorite(entry.url) })
+                    }
+                case .quickLook:
+                    menu.addItem(makeMenuItem("快速查看") { app.actions.preview(entry) })
+                case .revealInFinder:
+                    menu.addItem(makeMenuItem("在访达中显示") { app.actions.revealInFinder(entry) })
+                case .getInfo:
+                    menu.addItem(makeMenuItem("显示简介") { app.openInspector(for: entry, in: browser) })
+                case .rename:
+                    menu.addItem(makeMenuItem("重新命名") { app.beginRenaming(entry, in: browser) })
+                case .duplicate:
+                    menu.addItem(makeMenuItem("复制副本") { app.actions.duplicate(resolvedTargets, in: browser) })
+                case .copyPath:
+                    let title = resolvedTargets.count > 1 ? "拷贝路径（\(resolvedTargets.count) 项）" : "拷贝路径"
+                    menu.addItem(makeMenuItem(title) { app.actions.copyPaths(resolvedTargets) })
+                case .showInTerminal:
+                    menu.addItem(makeMenuItem("在终端中打开") { app.actions.openInTerminal(entry) })
+                case .compress:
+                    menu.addItem(makeMenuItem("压缩") { app.actions.compress(resolvedTargets.map(\.url), in: browser) })
+                case .unzip:
+                    menu.addItem(makeMenuItem("浏览压缩包内容…") { app.browsingArchiveEntry = entry })
+                    menu.addItem(makeMenuItem("解压缩") { app.actions.extractArchive(entry, in: browser) })
+                case .moveToTrash:
+                    let title = resolvedTargets.count > 1 ? "移到废纸篓（\(resolvedTargets.count) 项）" : "移到废纸篓"
+                    menu.addItem(makeMenuItem(title) { app.actions.moveToTrash(resolvedTargets, in: browser) })
+                case .deleteImmediately:
+                    let title = resolvedTargets.count > 1 ? "立即删除（\(resolvedTargets.count) 项）…" : "立即删除…"
+                    menu.addItem(makeMenuItem(title) { app.requestPermanentDelete(resolvedTargets, in: browser) })
+                }
+            }
+            return menu
+        }
+
+        private func buildBackgroundMenu(app: AppState, browser: BrowserModel) -> NSMenu {
+            let menu = NSMenu()
+            let currentDir = directory
+
+            menu.addItem(makeMenuItem("新建文件夹") {
+                app.actions.createFolder(in: currentDir, in: browser)
+            })
+
+            let newFileSub = NSMenu()
+            for template in FileTemplate.allCases {
+                newFileSub.addItem(makeMenuItem(template.title) {
+                    app.createFile(template: template, in: currentDir, targetBrowser: browser)
+                })
+            }
+            let newFileItem = NSMenuItem(title: "新建文件", action: nil, keyEquivalent: "")
+            newFileItem.submenu = newFileSub
+            menu.addItem(newFileItem)
+
+            if app.clipboard.hasCopiedFiles {
+                menu.addItem(.separator())
+                menu.addItem(makeMenuItem("粘贴") {
+                    app.paste(into: currentDir, targetBrowser: browser)
+                })
+                menu.addItem(makeMenuItem("将项目移动到此处") {
+                    app.actions.moveClipboardItems(into: currentDir, in: browser)
+                })
+            } else if app.clipboard.canPasteAsFile {
+                menu.addItem(.separator())
+                menu.addItem(makeMenuItem("将剪贴板内容粘贴为文件") {
+                    app.pasteClipboardAsFile(in: currentDir, targetBrowser: browser)
+                })
+            }
+
+            menu.addItem(.separator())
+            menu.addItem(makeMenuItem("刷新") { browser.reloadAll() })
+            menu.addItem(makeMenuItem("在终端中打开") { app.actions.openInTerminal(directory: currentDir) })
+            menu.addItem(.separator())
+            let toggleHiddenTitle = app.settings.showHiddenFiles ? "隐藏隐藏文件" : "显示隐藏文件"
+            menu.addItem(makeMenuItem(toggleHiddenTitle) {
+                app.settings.showHiddenFiles.toggle()
+            })
+            return menu
+        }
+
+        private func makeMenuItem(_ title: String, action: @escaping @MainActor () -> Void) -> NSMenuItem {
+            let item = FileListClosureMenuItem(title: title, handler: action)
+            return item
+        }
+
+        private func transferToOtherPane(targets: [FileEntry], from currentPane: TabItem.Pane, move: Bool) {
+            guard let tab, let app, let browser else { return }
+            let targetBrowser = currentPane == .left ? tab.rightBrowser : tab.leftBrowser
+            guard let destinationDirectory = targetBrowser.activeDirectory ?? targetBrowser.rootURL else { return }
+            let urls = targets.map(\.url)
+            if move {
+                app.actions.moveFiles(urls, into: destinationDirectory, in: targetBrowser, sourceBrowser: browser)
+            } else {
+                app.actions.copyFiles(urls, into: destinationDirectory, in: targetBrowser, allowSameDirectory: true)
+            }
+        }
+
+        private func chooseApplication(for entry: FileEntry, app: AppState) {
+            let panel = NSOpenPanel()
+            panel.title = "选择用于打开“\(entry.name)”的应用"
+            panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+            panel.allowedContentTypes = [.application]
+            panel.allowsMultipleSelection = false
+            panel.canChooseDirectories = false
+            panel.canChooseFiles = true
+            guard panel.runModal() == .OK, let application = panel.url else { return }
+            app.actions.open(entry, with: application)
+        }
+    }
+}
+
+private final class FileListClosureMenuItem: NSMenuItem {
+    private let handler: @MainActor () -> Void
+
+    init(title: String, handler: @escaping @MainActor () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(invokeHandler), keyEquivalent: "")
+        self.target = self
+    }
+
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    @objc private func invokeHandler() {
+        MainActor.assumeIsolated {
+            handler()
+        }
+    }
+}
+
+private final class FileListNSTableView: NSTableView {
+    weak var coordinator: FileListTableView.Coordinator?
+
+    override func mouseDown(with event: NSEvent) {
+        coordinator?.activateDualPaneIfNeeded()
+        super.mouseDown(with: event)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        coordinator?.activateDualPaneIfNeeded()
+        return super.becomeFirstResponder()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if coordinator?.handleKeyDown(event) == true {
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func selectAll(_ sender: Any?) {
+        coordinator?.selectAllEntries()
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        coordinator?.makeMenu(for: event)
+    }
+}
+
+private final class FileListTableRowView: NSTableRowView {
+    var isAlternatingRow = false
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        super.drawBackground(in: dirtyRect)
+        if !isSelected && isAlternatingRow {
+            NSColor.labelColor.withAlphaComponent(0.025).setFill()
+            dirtyRect.fill()
+        }
+    }
+}
+
+private final class FileListLoadingCellView: NSTableCellView {
+    private let spinner = NSProgressIndicator()
+    private let label = NSTextField(labelWithString: "正在读取…")
+    private var depth: Int = 0
+    private var horizontalInset: CGFloat = 10
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        spinner.style = .spinning
+        spinner.controlSize = .mini
+        spinner.isIndeterminate = true
+        spinner.startAnimation(nil)
+
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        label.textColor = .secondaryLabelColor
+        label.lineBreakMode = .byTruncatingTail
+
+        addSubview(spinner)
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(depth: Int, horizontalInset: CGFloat) {
+        self.depth = depth
+        self.horizontalInset = horizontalInset
+        spinner.startAnimation(nil)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let x = horizontalInset + CGFloat(depth) * 16 + 15
+        let h = bounds.height
+        spinner.frame = NSRect(x: x, y: (h - 12) / 2, width: 12, height: 12)
+        label.sizeToFit()
+        label.frame = NSRect(
+            x: x + 18,
+            y: (h - label.frame.height) / 2,
+            width: max(0, bounds.width - x - 24),
+            height: label.frame.height
+        )
+    }
+}
+
+private final class FileListRowCellView: NSTableCellView, NSTextFieldDelegate {
+    private static let chevronRightImage: NSImage? = {
+        let cfg = NSImage.SymbolConfiguration(pointSize: 8, weight: .bold)
+        return NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
+    }()
+    private static let chevronDownImage: NSImage? = {
+        let cfg = NSImage.SymbolConfiguration(pointSize: 8, weight: .bold)
+        return NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
+    }()
+
+    private let disclosureButton = NSButton()
+    private let iconImageView = NSImageView()
+    private let nameLabel = NSTextField(labelWithString: "")
+    private let tagDotsView = FinderTagDotsNSView()
+    private let dateLabel = NSTextField(labelWithString: "")
+    private let sizeLabel = NSTextField(labelWithString: "")
+    private let kindLabel = NSTextField(labelWithString: "")
+
+    private var renameField: NSTextField?
+    private var renameFinished = false
+    private var renameCommitting = false
+    private var renameSuppressBlur = false
+    private var onToggleExpand: (() -> Void)?
+    private var onRenameCommit: ((String) -> Bool)?
+    private var onRenameCancel: (() -> Void)?
+
+    private var depth: Int = 0
+    private var iconDimension: CGFloat = 16
+    private var columnLayout = FileListColumnLayout(
+        horizontalInset: 10,
+        columnHandleWidth: 7,
+        dateWidth: 140,
+        sizeWidth: 84,
+        kindWidth: 110
+    )
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+
+        disclosureButton.isBordered = false
+        disclosureButton.bezelStyle = .inline
+        disclosureButton.imagePosition = .imageOnly
+        disclosureButton.imageScaling = .scaleNone
+        disclosureButton.target = self
+        disclosureButton.action = #selector(disclosureClicked)
+
+        iconImageView.imageScaling = .scaleProportionallyUpOrDown
+
+        nameLabel.font = .systemFont(ofSize: 13)
+        nameLabel.lineBreakMode = .byTruncatingMiddle
+        nameLabel.maximumNumberOfLines = 1
+        nameLabel.cell?.truncatesLastVisibleLine = true
+
+        let monoFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        dateLabel.font = monoFont
+        dateLabel.alignment = .left
+        dateLabel.lineBreakMode = .byClipping
+        dateLabel.maximumNumberOfLines = 1
+
+        sizeLabel.font = monoFont
+        sizeLabel.alignment = .right
+        sizeLabel.lineBreakMode = .byClipping
+        sizeLabel.maximumNumberOfLines = 1
+
+        kindLabel.font = .systemFont(ofSize: 12)
+        kindLabel.alignment = .left
+        kindLabel.lineBreakMode = .byTruncatingTail
+        kindLabel.maximumNumberOfLines = 1
+
+        addSubview(disclosureButton)
+        addSubview(iconImageView)
+        addSubview(nameLabel)
+        addSubview(tagDotsView)
+        addSubview(dateLabel)
+        addSubview(sizeLabel)
+        addSubview(kindLabel)
+        applyColors()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet {
+            if oldValue != backgroundStyle {
+                applyColors()
+            }
+        }
+    }
+
+    private func applyColors() {
+        let emphasized = backgroundStyle == .emphasized
+        nameLabel.textColor = emphasized ? .white : .labelColor
+        let secondary: NSColor = emphasized ? NSColor.white.withAlphaComponent(0.85) : .secondaryLabelColor
+        dateLabel.textColor = secondary
+        sizeLabel.textColor = secondary
+        kindLabel.textColor = secondary
+        disclosureButton.contentTintColor = secondary
+    }
+
+    func configure(
+        entry: FileEntry,
+        depth: Int,
+        isExpanded: Bool,
+        isCut: Bool,
+        isRenaming: Bool,
+        layout: FileListColumnLayout,
+        appearance: FileListAppearance,
+        onToggleExpand: @escaping () -> Void,
+        onRenameCommit: @escaping (String) -> Bool,
+        onRenameCancel: @escaping () -> Void
+    ) {
+        self.depth = depth
+        self.iconDimension = appearance.iconSize.dimension
+        self.columnLayout = layout
+        self.onToggleExpand = onToggleExpand
+        self.onRenameCommit = onRenameCommit
+        self.onRenameCancel = onRenameCancel
+
+        alphaValue = isCut ? 0.45 : (entry.isHidden ? 0.6 : 1.0)
+
+        if entry.isBrowsableDirectory {
+            disclosureButton.isHidden = false
+            disclosureButton.image = isExpanded ? Self.chevronDownImage : Self.chevronRightImage
+        } else {
+            disclosureButton.isHidden = true
+        }
+
+        iconImageView.image = IconProvider.icon(for: entry)
+        nameLabel.stringValue = entry.displayName(includingExtension: appearance.showFileExtensions)
+        tagDotsView.tagNames = entry.tagNames
+        tagDotsView.isHidden = isRenaming || tagDotsView.colors.isEmpty
+        dateLabel.stringValue = listDateText(entry.modificationDate, style: appearance.dateFormatStyle)
+        sizeLabel.stringValue = listSizeText(for: entry)
+        kindLabel.stringValue = listKindText(for: entry)
+
+        if isRenaming {
+            nameLabel.isHidden = true
+            attachRenameFieldIfNeeded(for: entry)
+        } else {
+            nameLabel.isHidden = false
+            removeRenameFieldIfNeeded()
+        }
+
+        applyColors()
+        needsLayout = true
+    }
+
+    func applyLayout(_ layout: FileListColumnLayout) {
+        guard columnLayout != layout else { return }
+        columnLayout = layout
+        needsLayout = true
+    }
+
+    @objc private func disclosureClicked() {
+        onToggleExpand?()
+    }
+
+    private func attachRenameFieldIfNeeded(for entry: FileEntry) {
+        if let existing = renameField {
+            if existing.window?.firstResponder !== existing.currentEditor() {
+                focusRenameField(existing, for: entry)
+            }
+            return
+        }
+        let field = NSTextField()
+        field.stringValue = entry.name
+        field.isBordered = true
+        field.isBezeled = true
+        field.bezelStyle = .roundedBezel
+        field.focusRingType = .default
+        field.drawsBackground = true
+        field.backgroundColor = .textBackgroundColor
+        field.textColor = .labelColor
+        field.font = .systemFont(ofSize: 13)
+        field.alignment = .left
+        field.lineBreakMode = .byTruncatingMiddle
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        field.delegate = self
+
+        renameFinished = false
+        renameCommitting = false
+        renameSuppressBlur = false
+        addSubview(field)
+        renameField = field
+        focusRenameField(field, for: entry)
+    }
+
+    private func focusRenameField(_ field: NSTextField, for entry: FileEntry) {
+        let range = InlineRenameField.initialSelectionRange(
+            for: entry.name,
+            isDirectory: entry.isBrowsableDirectory
+        )
+        DispatchQueue.main.async { [weak field] in
+            guard let field, let window = field.window else { return }
+            window.makeFirstResponder(field)
+            if let editor = field.currentEditor() as? NSTextView {
+                let maxLength = (editor.string as NSString).length
+                let safeLoc = min(range.location, maxLength)
+                let safeLen = min(range.length, maxLength - safeLoc)
+                editor.selectedRange = NSRange(location: safeLoc, length: safeLen)
+            }
+        }
+    }
+
+    private func removeRenameFieldIfNeeded() {
+        guard let field = renameField else { return }
+        field.delegate = nil
+        field.removeFromSuperview()
+        renameField = nil
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        renameSuppressBlur = false
+    }
+
+    func control(
+        _ control: NSControl,
+        textView: NSTextView,
+        doCommandBy commandSelector: Selector
+    ) -> Bool {
+        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            commitRename(control)
+            return true
+        }
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+            renameFinished = true
+            onRenameCancel?()
+            return true
+        }
+        return false
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        guard !renameFinished, !renameCommitting, !renameSuppressBlur,
+              let field = obj.object as? NSTextField
+        else { return }
+        commitRename(field)
+    }
+
+    private func commitRename(_ control: NSControl) {
+        guard !renameFinished, !renameCommitting else { return }
+        renameCommitting = true
+        let succeeded = onRenameCommit?(control.stringValue) ?? true
+        renameCommitting = false
+        if succeeded {
+            renameFinished = true
+            renameSuppressBlur = false
+        } else {
+            renameSuppressBlur = true
+            DispatchQueue.main.async { [weak control] in
+                guard let control, let window = control.window else { return }
+                window.makeFirstResponder(control)
+            }
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        let w = bounds.width
+        let h = bounds.height
+        let inset = columnLayout.horizontalInset
+        let gap = columnLayout.columnHandleWidth
+
+        let kindX = w - inset - columnLayout.kindWidth
+        let sizeX = kindX - gap - columnLayout.sizeWidth
+        let dateX = sizeX - gap - columnLayout.dateWidth
+        let nameRight = max(inset + 40, dateX - gap - 4)
+
+        let textH: CGFloat = 16
+        let textY = floor((h - textH) / 2)
+
+        kindLabel.frame = NSRect(x: kindX, y: textY, width: columnLayout.kindWidth, height: textH)
+        sizeLabel.frame = NSRect(x: sizeX, y: textY, width: columnLayout.sizeWidth, height: textH)
+        dateLabel.frame = NSRect(x: dateX, y: textY, width: columnLayout.dateWidth, height: textH)
+
+        var x = inset + CGFloat(depth) * 16
+        disclosureButton.frame = NSRect(x: x, y: floor((h - 12) / 2), width: 12, height: 12)
+        x += 12 + 5
+
+        iconImageView.frame = NSRect(
+            x: x,
+            y: floor((h - iconDimension) / 2),
+            width: iconDimension,
+            height: iconDimension
+        )
+        x += iconDimension + 5
+
+        let availNameWidth = max(0, nameRight - x)
+        if let renameField {
+            let fieldH: CGFloat = min(h - 2, 20)
+            renameField.frame = NSRect(x: x, y: floor((h - fieldH) / 2), width: availNameWidth, height: fieldH)
+        } else {
+            let dotsWidth: CGFloat = tagDotsView.isHidden ? 0 : tagDotsView.intrinsicWidth
+            let dotsGap: CGFloat = dotsWidth > 0 ? 5 : 0
+            let maxLabelW = max(0, availNameWidth - dotsWidth - dotsGap)
+            let fittingW = min(maxLabelW, ceil(nameLabel.intrinsicContentSize.width))
+            let nameH: CGFloat = 17
+            nameLabel.frame = NSRect(x: x, y: floor((h - nameH) / 2), width: fittingW, height: nameH)
+            if !tagDotsView.isHidden {
+                tagDotsView.frame = NSRect(
+                    x: x + fittingW + dotsGap,
+                    y: floor((h - 9) / 2),
+                    width: dotsWidth,
+                    height: 9
+                )
+            }
+        }
+    }
+}
+
+private final class FinderTagDotsNSView: NSView {
+    var colors: [NSColor] = []
+
+    var tagNames: [String] = [] {
+        didSet {
+            guard tagNames != oldValue else { return }
+            colors = Array(tagNames.compactMap(Self.nsColor(forTagName:)).prefix(3))
+            needsDisplay = true
+        }
+    }
+
+    var intrinsicWidth: CGFloat {
+        guard !colors.isEmpty else { return 0 }
+        return 7.5 + CGFloat(colors.count - 1) * 5.0 + 1.5
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard !colors.isEmpty else { return }
+        let diameter: CGFloat = 7.5
+        let step: CGFloat = 5.0
+        let y = (bounds.height - diameter) / 2
+        let strokeColor = NSColor.controlBackgroundColor
+
+        for (index, color) in colors.enumerated() {
+            let rect = NSRect(x: 0.75 + CGFloat(index) * step, y: y, width: diameter, height: diameter)
+            let path = NSBezierPath(ovalIn: rect)
+            color.setFill()
+            path.fill()
+            strokeColor.setStroke()
+            path.lineWidth = 0.75
+            path.stroke()
+        }
+    }
+
+    private static func nsColor(forTagName tagName: String) -> NSColor? {
+        switch tagName.lowercased() {
+        case "红色", "red": .systemRed
+        case "橙色", "orange": .systemOrange
+        case "黄色", "yellow": .systemYellow
+        case "绿色", "green": .systemGreen
+        case "蓝色", "blue": .systemBlue
+        case "紫色", "purple": .systemPurple
+        case "灰色", "gray", "grey": .systemGray
+        default: nil
         }
     }
 }
