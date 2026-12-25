@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'docs/**'
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'docs/**'
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 26+
+        run: |
+          CURRENT_VER=$(xcodebuild -version | awk '/Xcode/{print $2}')
+          CURRENT_MAJOR=$(echo "${CURRENT_VER}" | cut -d. -f1)
+          if [ "${CURRENT_MAJOR}" -lt 26 ]; then
+            BEST_XCODE=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "${BEST_XCODE}" ]; then
+              sudo xcode-select -s "${BEST_XCODE}/Contents/Developer"
+            fi
+          fi
+          xcodebuild -version
+
+      - name: Build Release (${{ matrix.arch }})
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          xcodebuild \
+            -project FileManage.xcodeproj \
+            -scheme FileManage \
+            -configuration Release \
+            -arch "${ARCH}" \
+            ONLY_ACTIVE_ARCH=NO \
+            -derivedDataPath "build-${ARCH}" \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=YES \
+            CODE_SIGNING_ALLOWED=YES \
+            build
+          lipo -archs "build-${ARCH}/Build/Products/Release/FileManage.app/Contents/MacOS/FileManage"

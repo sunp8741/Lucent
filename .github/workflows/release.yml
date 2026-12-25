@@ -1,0 +1,195 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release version tag (e.g. v1.0.0). Leave empty to build artifacts only without publishing a release.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            display_name: Apple Silicon (arm64)
+          - arch: x86_64
+            display_name: Intel (x86_64)
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 26+
+        run: |
+          echo "Installed Xcode versions:"
+          ls -d /Applications/Xcode*.app || true
+          CURRENT_VER=$(xcodebuild -version | awk '/Xcode/{print $2}')
+          CURRENT_MAJOR=$(echo "${CURRENT_VER}" | cut -d. -f1)
+          if [ "${CURRENT_MAJOR}" -lt 26 ]; then
+            BEST_XCODE=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "${BEST_XCODE}" ]; then
+              sudo xcode-select -s "${BEST_XCODE}/Contents/Developer"
+            fi
+          fi
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Determine release version
+        id: version
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="dev-${GITHUB_SHA::7}"
+          fi
+          STRIPPED="${TAG#v}"
+          MARKETING="${STRIPPED%%-*}"
+          if ! [[ "${MARKETING}" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+            MARKETING="1.0.0"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "marketing=${MARKETING}" >> "${GITHUB_OUTPUT}"
+          echo "TAG=${TAG}, MARKETING_VERSION=${MARKETING}"
+
+      - name: Build FileManage (${{ matrix.arch }})
+        env:
+          ARCH: ${{ matrix.arch }}
+          MARKETING_VERSION: ${{ steps.version.outputs.marketing }}
+        run: |
+          xcodebuild \
+            -project FileManage.xcodeproj \
+            -scheme FileManage \
+            -configuration Release \
+            -arch "${ARCH}" \
+            ONLY_ACTIVE_ARCH=NO \
+            -derivedDataPath "build-${ARCH}" \
+            MARKETING_VERSION="${MARKETING_VERSION}" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=YES \
+            CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Verify binary architecture & code signature
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          APP_PATH="build-${ARCH}/Build/Products/Release/FileManage.app"
+          BIN_PATH="${APP_PATH}/Contents/MacOS/FileManage"
+          test -d "${APP_PATH}"
+          ACTUAL_ARCHS=$(lipo -archs "${BIN_PATH}")
+          echo "Built binary architectures: ${ACTUAL_ARCHS}"
+          if [ "${ACTUAL_ARCHS}" != "${ARCH}" ]; then
+            echo "Expected architecture ${ARCH}, got ${ACTUAL_ARCHS}" >&2
+            exit 1
+          fi
+          codesign --force --deep --sign - "${APP_PATH}"
+          codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
+
+      - name: Package .zip and .dmg (${{ matrix.arch }})
+        env:
+          ARCH: ${{ matrix.arch }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          APP_PATH="build-${ARCH}/Build/Products/Release/FileManage.app"
+          OUT_DIR="dist-${ARCH}"
+          DMG_STAGE="dmg-stage-${ARCH}"
+          rm -rf "${OUT_DIR}" "${DMG_STAGE}"
+          mkdir -p "${OUT_DIR}" "${DMG_STAGE}"
+
+          # Package .zip preserving macOS bundle metadata and symlinks
+          ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OUT_DIR}/Lucent-${TAG}-${ARCH}.zip"
+
+          # Package .dmg with /Applications drop link
+          ditto "${APP_PATH}" "${DMG_STAGE}/FileManage.app"
+          ln -s /Applications "${DMG_STAGE}/Applications"
+          hdiutil create \
+            -volname "Lucent ${TAG} (${ARCH})" \
+            -srcfolder "${DMG_STAGE}" \
+            -ov -format UDZO \
+            "${OUT_DIR}/Lucent-${TAG}-${ARCH}.dmg"
+
+          ls -lh "${OUT_DIR}"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lucent-${{ matrix.arch }}
+          path: dist-${{ matrix.arch }}/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum Lucent-*.dmg Lucent-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${{ inputs.tag }}"
+          fi
+
+          PRERELEASE_FLAG=""
+          if [[ "${TAG}" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          cat > release-notes.md <<EOF
+          ## Downloads / 下载说明
+
+          | Architecture / 架构 | Mac Models / 适用机型 | Packages / 安装包 |
+          | --- | --- | --- |
+          | **ARM64** | Apple Silicon (M1 / M2 / M3 / M4+) | \`Lucent-${TAG}-arm64.dmg\` / \`Lucent-${TAG}-arm64.zip\` |
+          | **x86_64** | Intel Macs | \`Lucent-${TAG}-x86_64.dmg\` / \`Lucent-${TAG}-x86_64.zip\` |
+
+          > **Gatekeeper Note / 首次启动提示：**
+          > Builds are ad-hoc signed without Apple notarization. After dragging \`FileManage.app\` to \`/Applications\`, if macOS blocks the app on first launch, run:
+          > \`\`\`bash
+          > xattr -cr /Applications/FileManage.app
+          > \`\`\`
+          EOF
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release-assets/* --clobber
+          else
+            gh release create "${TAG}" release-assets/* \
+              --title "Lucent ${TAG}" \
+              --notes-file release-notes.md \
+              --generate-notes \
+              ${PRERELEASE_FLAG}
+          fi

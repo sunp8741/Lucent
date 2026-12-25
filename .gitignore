@@ -5,3 +5,7 @@ dist/
 *.xcuserstate
 xcuserdata/
 .superpowers/
+.claude/
+DerivedData/
+*.dmg
+*.zip

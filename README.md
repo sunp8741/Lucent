@@ -1,120 +1,212 @@
-# FileManage
+# Lucent
 
-一个用 SwiftUI 编写的 macOS 原生文件管理器，界面以 macOS 26 的 Liquid Glass 为设计基调。
+<p align="center">
+  <strong>A native macOS file manager crafted with SwiftUI and Liquid Glass.</strong>
+</p>
 
-![主界面](docs/screenshot-main.png)
+<p align="center">
+  <a href="README.md">English</a> · <a href="README_ZH.md">简体中文</a>
+</p>
 
-## 功能
+<p align="center">
+  <a href="https://github.com/sunp8741/Lucent/releases"><img src="https://img.shields.io/github/v/release/sunp8741/Lucent?style=flat-square" alt="Release"></a>
+  <a href="https://github.com/sunp8741/Lucent/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/sunp8741/Lucent/release.yml?style=flat-square&label=release%20build" alt="Release Build"></a>
+  <img src="https://img.shields.io/badge/macOS-15.0%2B%20(Liquid%20Glass%20on%2026%2B)-000000?style=flat-square&logo=apple" alt="macOS 15.0+">
+  <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%7C%20Intel-blue?style=flat-square" alt="Apple Silicon & Intel">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/sunp8741/Lucent?style=flat-square" alt="MIT License"></a>
+</p>
 
-- **多标签页浏览（Multi-Tab）**：右侧浏览区顶部常驻 macOS 原生 Finder 风格分段标签栏，支持独立工作区并行切换：
-  - 各标签页拥有完全独立的列展开深度、选中条目与前进/后退历史堆栈；
-  - 末位保护：仅剩 1 个标签时安全保护不可关闭；
-  - 标签切换联动：切标签时边栏高亮即时同步，空格快速查看面板自动关闭；
-  - 默认打开位置：可在设置中配置新标签页默认打开路径（主目录/文稿/下载/桌面/自定义）。
-- **多窗口**：每个窗口拥有独立的标签页与浏览状态，可同时打开多个窗口；关闭窗口不会退出应用，可在 Dock 图标右键菜单或菜单栏「文件 → 新建窗口」重新打开。
-- **侧边栏**：个人收藏（常用目录 + 右键收藏的自定义目录）与位置（iCloud 云盘 + 已挂载磁盘），点击切换；收藏项可右键移除，磁盘挂载/卸载自动刷新。
-- **四种视图模式**：工具栏的视图按钮可在图标、列表、分栏、画廊之间切换（⌥⌘1 ~ ⌥⌘4），默认列表；视图与排序按文件夹记忆，再次进入自动恢复。
-  - **列表**：名称 / 修改日期 / 大小 / 种类四列可点击排序，列宽可拖拽；文件夹可用三角就地展开，展开出来的子项与普通行完全同权（可选中、⌘C、空格预览、拖拽、右键）；
-  - **图标**：自适应网格，图片、PDF 等显示文件内容缩略图；
-  - **分栏**：列视图逐级展开，选中文件夹自动显示下一列；左右方向键在列间移动，上下方向键选择条目；
-  - **画廊**：上方大预览、下方缩略图条，左右方向键切换。
-  - 排序时文件夹始终排在文件之前；双栏模式下左右两栏各自独立记视图与排序，且不提供分栏视图。
-- **内容预览**：选中文件按空格，在独立预览面板中直接呈现内容：
-  - 图片：按比例缩放显示；
-  - PDF：PDFKit 分页连续浏览；
-  - Word（doc/docx/rtf）：保留字体、段落与表格的富文本预览；
-  - Excel（xlsx/xlsm）：逐工作表渲染表格，列宽按内容自适应；
-  - 文本类（txt/json/md/csv/xml/代码等）：等宽文本，JSON 自动格式化；
-  - 文件夹：显示图标、项目数与路径，不再展示文件清单；
-  - 其他格式：回退到系统 Quick Look 生成器（QLPreviewView）。
+![Main Interface](docs/screenshot-main.png)
 
-  ![内容预览](docs/screenshot-preview.png)
-- **设置**：通用（完全磁盘权限状态与授权入口、隐藏文件、扩展名、图标大小、恢复上次位置）、边栏项目显隐与收藏管理、外部打开命令、右键菜单配置。
-- **可配置右键菜单**：菜单项可显示/隐藏、拖拽排序，配置持久化并即时生效。
-- **收藏与外部命令**：目录可右键「添加到收藏」并显示在边栏个人收藏；可在设置中配置多条打开命令（如 `code .`），右键目录通过「用命令打开」以该目录为工作目录执行。
-- **可编辑路径栏**：点击底部路径栏右侧空白区域，整条切换为地址栏并自动全选，便于复制路径；支持 `~` 与完整路径，输入目录回车跳转、输入文件打开其父目录、Esc 取消。
-- **接管“在访达中显示”**：设置 → 打开方式中可开启，其他应用的 reveal 请求会转到本应用，并选中对应文件；不影响访达本身的正常使用。
-- **文件操作**：打开、打开方式、快速查看、在访达中显示、显示简介、重命名、复制副本、拷贝路径、在终端中打开、移到废纸篓、新建文件夹。
-- **拷贝、粘贴与撤销**：⌘C 把选中文件写入系统剪贴板（与访达及其他应用互通），⌘V 粘贴到当前目录（同目录粘贴自动生成“副本”），⌘Z 撤销最近一次文件操作（粘贴、重命名、批量重命名、复制副本、新建文件夹、移到废纸篓）。剪贴板中有文件时，右上角工具栏会出现粘贴按钮，点击即可粘贴到当前目录。
-- **批量重命名**：多选后执行「重新命名」进入批量模式，支持查找替换、添加前后缀、按序号编号三种规则；弹窗内实时预览结果，重名与原名称冲突会在执行前拦截。
-- **压缩**：右键任意文件或文件夹即可压缩为 zip，压缩包生成在当前目录；单个项目以自身名称命名，多选时命名为「归档」，重名自动递增（如 `report 2.zip`）。
-- **解压缩**：右键 zip / tar / tar.gz / tgz / tar.bz2 / tbz2 / tar.xz 压缩包可直接解压到当前目录，保留内部目录结构。
-- **实时刷新（FSEvents）**：监听当前窗口所有标签页、双栏两侧正在显示的目录，以及列表里展开的子目录；访达或其他应用新建、删除、改名、写入文件后，列表自动更新，无需手动刷新。
-- **搜索**：工具栏放大镜或 ⌘F 打开独立搜索窗口，输入即搜、结果实时增量显示：
-  - 范围：当前路径（递归）、当前工作区（所有标签页）、全局（主目录可见目录 + 应用程序 + 外接卷）、或手动选择文件夹；
-  - 匹配：名称（默认）与文本文件内容可分别勾选；
-  - 种类过滤：文件夹 / 图片 / 文档 / 音频 / 视频 / 压缩包 / 代码；
-  - 结果可按名称、位置、大小、修改日期排序；双击文件夹跳转主窗口，Return 打开、空格快速查看，右键支持显示、拷贝路径、移到废纸篓等操作；
-  - 搜索在后台进行，随时可取消；全局范围自动跳过系统目录与媒体库等受保护位置。
-- **性能**：目录在后台线程读取并按目录缓存；列表面板由 `List` 原生虚拟化；2 万项目录可正常加载与滚动。
+> **Note:** **Lucent** is the open-source brand and release name for this project. To preserve existing preferences and bundle identity, the internal Xcode project and app bundle remain named `FileManage.xcodeproj` / `FileManage.app` (`dev.sunpeng.FileManage`).
 
-## 环境
+---
 
-- macOS 26 或更新（`glassEffect` 等 API 需要 macOS 26 SDK）
-- Xcode 26 或更新
-- 项目使用文件系统同步组，新增源文件无需修改工程文件
+## Features
 
-## 运行
+- **Multi-Tab, Multi-Window & Workspaces**
+  - Native macOS segmented tab bar with independent history stacks, selections, and column depth per tab, plus last-tab protection and configurable default new-tab directories.
+  - Open multiple independent windows (`⌘N`); closing a window keeps the app running in the background.
+  - Save and restore multi-tab **Workspaces** (`⇧⌘S`) for different projects.
+- **Dual-Pane Browsing (`⌥⌘D`)**
+  - Side-by-side dual panes with independent view modes and sorting per pane; switch active pane focus instantly with `Tab`.
+- **Four View Modes with Per-Folder Memory**
+  - **List (`⌥⌘2`)**: Sortable columns (Name, Date Modified, Size, Kind), draggable column widths, and expandable folder trees with full action parity (select, copy, preview, drag, context menu).
+  - **Icons (`⌥⌘1`)**: Adaptive grid with cached Quick Look content thumbnails.
+  - **Columns (`⌥⌘3`)**: Cascading Miller columns with keyboard navigation.
+  - **Gallery (`⌥⌘4`)**: Large preview header with a filmstrip thumbnail bar below.
+  - Folders always sort ahead of files; view mode and sort preferences are remembered per directory.
+- **Command Palette (`⌘K`)**
+  - Fuzzy quick jump across folders, tabs, workspaces, and actions with frecency ranking and a customizable shortcut with built-in conflict detection.
+- **Built-in Content Preview (`Space`)**
+  - Zero third-party dependencies — built entirely on Apple system frameworks:
+    - **Images**, **PDF** (PDFKit continuous scrolling), **Word** (`doc`/`docx`/`rtf`), **Excel** (`xlsx`/`xlsm` multi-sheet tables), **Plain Text & Source Code** with syntax highlighting (including auto-formatted JSON), **Folders**, and fallback to system Quick Look (`QLPreviewView`).
 
-直接用 Xcode 打开 `FileManage.xcodeproj`，选择 `FileManage` scheme 运行。
+  ![Content Preview](docs/screenshot-preview.png)
+- **Archive Browser, Compression & Extraction**
+  - Inspect archive contents directly without extracting first.
+  - Compress files/folders into `.zip` with automatic conflict numbering; extract `zip`, `tar`, `tar.gz`, `tgz`, `tar.bz2`, `tbz2`, and `tar.xz` archives.
+- **Dual-Engine Search (`⌘F`)**
+  - Dedicated search window combining Spotlight indexing with live filesystem traversal.
+  - Search within the current folder, current workspace, global directories, or a chosen folder; match by filename and/or text content; filter by kind (Folder, Image, Document, Audio, Video, Archive, Code).
+- **Release Space (Disk Storage Analyzer & Cleanup)**
+  - Visual disk usage overview and categorized cleanup scanner (caches, installers, old downloads, duplicates, app leftovers) with safety guards, hard whitelists, symlink/TOCTOU checks, and undo support.
+- **Connect to Server (`⌘E`)**
+  - Built-in Bonjour LAN discovery and mounting for **SMB**, **WebDAV**, and **FTP** file servers.
+- **Menu Bar Popover & Recent Files**
+  - Optional menu bar status item providing quick access to recent files and actions.
+- **Native Inspector (`⌘I`) & Finder Tags**
+  - Right-hand inspector panel showing detailed metadata and Finder color tag dots.
+- **Complete File Operations & Clipboard**
+  - Copy (`⌘C`), Cut (`⌘X`), Paste (`⌘V`), Move Here (`⌥⌘V`), **Paste Clipboard Images or Text directly as files**, background transfer manager with conflict resolution sheet, Undo (`⌘Z`), Inline Rename & Batch Rename (find/replace, prefix/suffix, sequential numbering with live preview), Duplicate, Copy Path (`⌥⌘C`), Move to Trash (`⌘⌫`), Immediate Delete (`⌥⌘⌫`), system Share sheet, Open in Terminal, and custom external commands (e.g., `code .`).
+- **Live FSEvents Refresh & High Performance**
+  - Real-time filesystem watching across all open tabs, dual panes, and expanded list folders.
+  - Background directory loading, bounded caches, and native virtualized views — tested smoothly on 20,000-item directories (see benchmark reports in [`docs/`](docs/)).
+- **Customizable & Bilingual UI**
+  - Full **English** and **Simplified Chinese (简体中文)** localization with in-app language switching.
+  - Reorderable right-click context menu, customizable sidebar items and favorites, Full Disk Access status indicator, and optional takeover of other apps' *"Reveal in Finder"* requests.
+  - Designed for **macOS 26 Liquid Glass** with clean native fallbacks on **macOS 15 Sequoia**.
 
-或命令行构建：
+---
+
+## Installation & Running
+
+### Option 1: Download Prebuilt Release (Recommended)
+
+Download the matching build for your Mac from [GitHub Releases](https://github.com/sunp8741/Lucent/releases):
+
+| Architecture | Mac Models | Artifacts |
+| --- | --- | --- |
+| **ARM64** | Apple Silicon (M1 / M2 / M3 / M4+) | `Lucent-<version>-arm64.dmg` / `Lucent-<version>-arm64.zip` |
+| **x86_64** | Intel Macs | `Lucent-<version>-x86_64.dmg` / `Lucent-<version>-x86_64.zip` |
+
+Verify file integrity (optional):
 
 ```bash
+shasum -a 256 -c SHA256SUMS.txt
+```
+
+> **First-Launch Gatekeeper Notice:** Releases are ad-hoc signed without a paid Apple Developer notarization certificate. If macOS displays *"FileManage.app is damaged and can't be opened"* or *"cannot be opened because the developer cannot be verified"*, drag `FileManage.app` into `/Applications` and clear the quarantine attribute once:
+>
+> ```bash
+> xattr -cr /Applications/FileManage.app
+> ```
+
+### Option 2: Build & Run with Xcode
+
+#### Requirements
+
+- **Runtime:** macOS 15.0 (Sequoia) or later *(Liquid Glass effects activate automatically on macOS 26+)*
+- **Build Tools:** Xcode 26 or later *(macOS 26 SDK is required to compile `#available(macOS 26, *)` Liquid Glass APIs)*
+
+#### Steps
+
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/sunp8741/Lucent.git
+   cd Lucent
+   ```
+2. Open `FileManage.xcodeproj` in Xcode.
+3. Select the `FileManage` scheme and press `⌘R` to build and run.
+
+*(The project uses Xcode File System Synchronized Groups — adding or removing Swift files under `FileManage/` requires no manual `.pbxproj` edits.)*
+
+### Option 3: Build & Run via Command Line (`xcodebuild`)
+
+```bash
+git clone https://github.com/sunp8741/Lucent.git
+cd Lucent
+
+# Build Release for Apple Silicon (arm64)
 xcodebuild -project FileManage.xcodeproj -scheme FileManage \
-  -configuration Release -derivedDataPath build build
+  -configuration Release -arch arm64 ONLY_ACTIVE_ARCH=NO \
+  -derivedDataPath build CODE_SIGN_IDENTITY="-" build
+
+# Or build Release for Intel (x86_64)
+xcodebuild -project FileManage.xcodeproj -scheme FileManage \
+  -configuration Release -arch x86_64 ONLY_ACTIVE_ARCH=NO \
+  -derivedDataPath build CODE_SIGN_IDENTITY="-" build
+
+# Launch the built app
 open build/Build/Products/Release/FileManage.app
 ```
 
-仓库内也提供了一份已构建的 `dist/FileManage.app`（本地 ad-hoc 签名，可直接双击运行）。
+---
 
-## 快捷键
+## Keyboard Shortcuts
 
-| 操作 | 快捷键 |
+| Action | Shortcut |
 | --- | --- |
-| 新建标签页 | ⌘T |
-| 关闭标签页 | ⌘W（仅剩 1 个时自动保护保留） |
-| 下一个 / 上一个标签页 | ⌘⇧] / ⌘⇧[ |
-| 直达指定标签页 | ⌘1 ~ ⌘9 |
-| 图标 / 列表 / 分栏 / 画廊视图 | ⌥⌘1 / ⌥⌘2 / ⌥⌘3 / ⌥⌘4 |
-| 快速查看 | 空格 |
-| 打开选中项 | Return / ⌘O |
-| 拷贝 / 粘贴选中文件 | ⌘C / ⌘V |
-| 撤销上一次文件操作 | ⌘Z |
-| 后退 / 前进 | ⌘[ / ⌘] |
-| 上级目录 | ⌘↑ |
-| 新建文件夹 | ⌘⇧N |
-| 搜索 | ⌘F |
-| 显示简介 | ⌘I |
-| 复制副本 | 右键菜单 |
-| 拷贝路径 | ⌥⌘C |
-| 移到废纸篓 | ⌘⌫ |
-| 刷新 | ⌘R |
+| Command Palette (Quick Jump) | `⌘K` *(customizable)* |
+| New Window | `⌘N` |
+| New Tab / Close Tab | `⌘T` / `⌘W` |
+| Previous / Next Tab | `⇧⌘[` / `⇧⌘]` |
+| Switch to Tab 1–9 | `⌘1` – `⌘9` |
+| Save Current Workspace | `⇧⌘S` |
+| Toggle Dual-Pane Mode | `⌥⌘D` |
+| Switch Dual-Pane Focus | `Tab` |
+| Icons / List / Columns / Gallery View | `⌥⌘1` / `⌥⌘2` / `⌥⌘3` / `⌥⌘4` |
+| Back / Forward / Enclosing Folder | `⌘[` / `⌘]` / `⌘↑` |
+| Go to Folder / Edit Path Bar | `⇧⌘G` / `⌘L` |
+| Connect to Server | `⌘E` |
+| Home / Desktop / Documents / Downloads / Apps | `⇧⌘H` / `⇧⌘D` / `⇧⌘O` / `⌥⌘L` / `⇧⌘A` |
+| Refresh / Toggle Hidden Files | `⌘R` / `⇧⌘.` |
+| Search | `⌘F` |
+| Quick Look Preview | `Space` |
+| Open Selection / New Folder | `⌘O` (or `Return`) / `⇧⌘N` |
+| Show / Hide Inspector | `⌘I` |
+| Copy / Cut / Paste / Select All | `⌘C` / `⌘X` / `⌘V` / `⌘A` |
+| Move Clipboard Items Here | `⌥⌘V` |
+| Copy Path | `⌥⌘C` |
+| Undo File Operation | `⌘Z` |
+| Move to Trash / Delete Immediately | `⌘⌫` / `⌥⌘⌫` |
 
-双击文件用默认应用打开；双击文件夹将其设为当前窗口的根目录。
+---
 
-## 权限说明
+## Permissions
 
-应用未启用 App Sandbox（文件管理器需要遍历任意目录）。首次访问桌面、文稿、下载等受保护目录时，macOS 会请求隐私授权；「显示简介」通过 AppleScript 调用访达，首次使用会请求自动化权限。若需要访问系统保护目录，请在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中授权；设置 → 通用的「完全磁盘权限」会显示当前授权状态，点击未勾选的开关可直接打开对应系统设置面板。
+The app runs without App Sandbox so it can browse arbitrary volumes and directories:
 
-## 结构
+- **Files & Folders / Full Disk Access:** macOS prompts when first accessing Desktop, Documents, or Downloads. To browse protected directories and system locations, grant permission in **System Settings → Privacy & Security → Full Disk Access** (accessible directly from **Settings → General** inside the app).
+- **Automation (Finder):** Required only if you trigger Finder's native Get Info via AppleScript.
+- **Local Network:** Used by *Connect to Server* to discover SMB, WebDAV, and FTP servers via Bonjour.
 
+---
+
+## Project Structure
+
+```text
+.
+├── FileManage/
+│   ├── App/                 # App entry point, global state, menu commands, windows, menu bar controller
+│   ├── Models/              # File entries, directory loader, browser state, tabs, settings, shortcuts
+│   ├── Services/            # File actions, transfer engine, preview, search, archive, cleanup, networking
+│   ├── Views/               # SwiftUI views (list/icon/column/gallery, dual pane, preview, settings, etc.)
+│   ├── Assets.xcassets/     # App icon and assets
+│   ├── Localizable.xcstrings# English & Simplified Chinese string catalog
+│   ├── en.lproj/            # English InfoPlist strings
+│   └── zh-Hans.lproj/       # Simplified Chinese InfoPlist strings
+├── Tests/                   # Standalone Swift test suites
+├── Benchmarks/              # Performance & memory benchmark harness and baseline data
+├── docs/                    # Screenshots and performance analysis reports
+├── .github/workflows/       # GitHub Actions CI & automated ARM64/x86_64 release workflow
+├── FileManage.xcodeproj/    # Xcode project
+└── Info.plist               # Bundle metadata and document type declarations
 ```
-FileManage/
-├── App/            应用入口、全局状态、主菜单命令
-├── Models/         文件条目、后台目录加载与缓存、列浏览状态机、偏好设置
-├── Services/       Quick Look、文件操作、图标缓存
-├── Views/          主界面、侧边栏、多栏浏览、路径栏、设置页等
-└── Assets.xcassets 应用图标
-```
 
-## 已知限制
+---
 
-- 支持多选与拖入复制，暂不支持拖拽移动文件。
-- 「显示简介」依赖访达自动化权限。
-- Excel 预览读取单元格值与文本，重建表格显示；暂不还原单元格底色、合并单元格与日期/货币格式（日期可能显示为序列号）。
-- Word 预览保留基础排版与表格；复杂浮动对象、批注可能与原文档存在差异。
-- 图片、PDF、Word、Excel、文本均使用系统原生框架解析，未引入第三方依赖。
-- “在访达中显示”的接管依赖全局 `NSFileViewer` 偏好，需重启已运行的第三方应用后生效；macOS 26.4 及更高版本上部分应用可能无法转发（QSpace 等同类工具也有相同限制）。
-- 该接管同时依赖 `Info.plist` 中声明的 `public.data`（AllFiles）文档类型，**请勿删除**：沙盒应用（微信等）发起的 reveal 会由系统按此声明校验，缺少声明时请求被直接拒绝（`kLSAppDoesNotClaimTypeErr`，且不会有任何提示），非沙盒应用（浏览器等）不受影响。
-- 双击文件夹的接管（把 `public.folder` 的默认打开方式改为本应用）在当前 macOS 上不可用：写入 `LSHandlers` 会被系统忽略，官方 API 也返回参数错误，故未提供该开关。
+## Known Limitations
+
+- Multi-selection and drag-in copy are supported; drag-to-move between arbitrary external destinations is still limited.
+- Built-in Excel preview extracts cell values and text to render tables; cell background colors, merged cells, and custom date/currency formatting are not preserved.
+- Built-in Word preview preserves core layout and tables; complex floating objects and comments may differ from Microsoft Word.
+- *"Reveal in Finder"* takeover relies on the global `NSFileViewer` preference and requires restarting running apps to take effect; on macOS 26.4+, some third-party apps may bypass forwarding.
+- Do **not** remove the `public.data` (`AllFiles`) document type declaration in `Info.plist`: sandboxed apps (such as WeChat) validate this entry before forwarding reveal requests.
+- Taking over double-clicking folders via `public.folder` / `LSHandlers` is restricted by modern macOS and therefore not exposed.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
