@@ -16,16 +16,8 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ matrix.arch }})
+    name: Build (arm64 + x86_64)
     runs-on: macos-26
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            display_name: Apple Silicon (arm64)
-          - arch: x86_64
-            display_name: Intel (x86_64)
 
     steps:
       - name: Checkout repository
@@ -65,71 +57,71 @@ jobs:
           echo "marketing=${MARKETING}" >> "${GITHUB_OUTPUT}"
           echo "TAG=${TAG}, MARKETING_VERSION=${MARKETING}"
 
-      - name: Build FileManage (${{ matrix.arch }})
+      - name: Build, verify & package (arm64 + x86_64)
         env:
-          ARCH: ${{ matrix.arch }}
+          TAG: ${{ steps.version.outputs.tag }}
           MARKETING_VERSION: ${{ steps.version.outputs.marketing }}
         run: |
-          xcodebuild \
-            -project FileManage.xcodeproj \
-            -scheme FileManage \
-            -configuration Release \
-            -arch "${ARCH}" \
-            ONLY_ACTIVE_ARCH=NO \
-            -derivedDataPath "build-${ARCH}" \
-            MARKETING_VERSION="${MARKETING_VERSION}" \
-            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
-            CODE_SIGN_IDENTITY="-" \
-            CODE_SIGNING_REQUIRED=YES \
-            CODE_SIGNING_ALLOWED=YES \
-            build
+          set -euo pipefail
+          OUT_DIR="dist-release"
+          rm -rf "${OUT_DIR}"
+          mkdir -p "${OUT_DIR}"
 
-      - name: Verify binary architecture & code signature
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          APP_PATH="build-${ARCH}/Build/Products/Release/FileManage.app"
-          BIN_PATH="${APP_PATH}/Contents/MacOS/FileManage"
-          test -d "${APP_PATH}"
-          ACTUAL_ARCHS=$(lipo -archs "${BIN_PATH}")
-          echo "Built binary architectures: ${ACTUAL_ARCHS}"
-          if [ "${ACTUAL_ARCHS}" != "${ARCH}" ]; then
-            echo "Expected architecture ${ARCH}, got ${ACTUAL_ARCHS}" >&2
-            exit 1
-          fi
-          codesign --force --deep --sign - "${APP_PATH}"
-          codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
+          for ARCH in arm64 x86_64; do
+            echo "::group::Build FileManage (${ARCH})"
+            xcodebuild \
+              -project FileManage.xcodeproj \
+              -scheme FileManage \
+              -configuration Release \
+              -arch "${ARCH}" \
+              ONLY_ACTIVE_ARCH=NO \
+              -derivedDataPath "build-${ARCH}" \
+              MARKETING_VERSION="${MARKETING_VERSION}" \
+              CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+              CODE_SIGN_IDENTITY="-" \
+              CODE_SIGNING_REQUIRED=YES \
+              CODE_SIGNING_ALLOWED=YES \
+              build
+            echo "::endgroup::"
 
-      - name: Package .zip and .dmg (${{ matrix.arch }})
-        env:
-          ARCH: ${{ matrix.arch }}
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          APP_PATH="build-${ARCH}/Build/Products/Release/FileManage.app"
-          OUT_DIR="dist-${ARCH}"
-          DMG_STAGE="dmg-stage-${ARCH}"
-          rm -rf "${OUT_DIR}" "${DMG_STAGE}"
-          mkdir -p "${OUT_DIR}" "${DMG_STAGE}"
+            echo "::group::Verify & package (${ARCH})"
+            APP_PATH="build-${ARCH}/Build/Products/Release/FileManage.app"
+            BIN_PATH="${APP_PATH}/Contents/MacOS/FileManage"
+            test -d "${APP_PATH}"
+            ACTUAL_ARCHS=$(lipo -archs "${BIN_PATH}")
+            echo "Built binary architectures: ${ACTUAL_ARCHS}"
+            if [ "${ACTUAL_ARCHS}" != "${ARCH}" ]; then
+              echo "Expected architecture ${ARCH}, got ${ACTUAL_ARCHS}" >&2
+              exit 1
+            fi
+            codesign --force --deep --sign - "${APP_PATH}"
+            codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
 
-          # Package .zip preserving macOS bundle metadata and symlinks
-          ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OUT_DIR}/Lucent-${TAG}-${ARCH}.zip"
+            # Package .zip preserving macOS bundle metadata and symlinks
+            ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OUT_DIR}/Lucent-${TAG}-${ARCH}.zip"
 
-          # Package .dmg with /Applications drop link
-          ditto "${APP_PATH}" "${DMG_STAGE}/FileManage.app"
-          ln -s /Applications "${DMG_STAGE}/Applications"
-          hdiutil create \
-            -volname "Lucent ${TAG} (${ARCH})" \
-            -srcfolder "${DMG_STAGE}" \
-            -ov -format UDZO \
-            "${OUT_DIR}/Lucent-${TAG}-${ARCH}.dmg"
+            # Package .dmg with /Applications drop link
+            DMG_STAGE="dmg-stage-${ARCH}"
+            rm -rf "${DMG_STAGE}"
+            mkdir -p "${DMG_STAGE}"
+            ditto "${APP_PATH}" "${DMG_STAGE}/FileManage.app"
+            ln -s /Applications "${DMG_STAGE}/Applications"
+            hdiutil create \
+              -volname "Lucent ${TAG} (${ARCH})" \
+              -srcfolder "${DMG_STAGE}" \
+              -ov -format UDZO \
+              "${OUT_DIR}/Lucent-${TAG}-${ARCH}.dmg"
+            rm -rf "${DMG_STAGE}"
+            echo "::endgroup::"
+          done
 
           ls -lh "${OUT_DIR}"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: lucent-${{ matrix.arch }}
-          path: dist-${{ matrix.arch }}/*
+          name: lucent-release
+          path: dist-release/*
           if-no-files-found: error
 
   publish:
