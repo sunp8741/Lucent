@@ -13,7 +13,13 @@ struct ContentView: View {
                 selection: $sidebarSelection,
                 onOpen: { url in
                     guard !app.isEjectingVolume(url) else { return }
+                    app.closeSpecialView()
                     app.browser.navigate(to: url)
+                },
+                releaseSpaceBytes: app.releaseSpace.totalReclaimableBytes,
+                isReleaseSpaceScanning: app.releaseSpace.isScanning,
+                onOpenSpecialView: { view in
+                    app.openSpecialView(view)
                 },
                 onEjectVolume: { volume in
                     app.ejectVolume(volume)
@@ -111,6 +117,14 @@ struct ContentView: View {
         }
         .onKeyPress(KeyEquivalent("w"), phases: .down) { press in
             guard !hasActiveOverlay, press.modifiers == .command else { return .ignored }
+            if app.activeSpecialView == .releaseSpace {
+                if app.releaseSpace.activeCategoryID != nil {
+                    app.releaseSpace.closeCategory()
+                } else {
+                    app.closeSpecialView()
+                }
+                return .handled
+            }
             if app.tabManager.canCloseActiveTab {
                 app.closeCurrentTab()
             }
@@ -133,10 +147,16 @@ struct ContentView: View {
             return .handled
         }
         .onKeyPress(.escape, phases: .down) { _ in
-            guard !app.isCommandPalettePresented,
-                  app.renamingContext == nil,
+            guard !hasActiveOverlay,
                   !(NSApp.keyWindow?.firstResponder is NSTextView)
             else { return .ignored }
+            if app.activeSpecialView == .releaseSpace {
+                if app.releaseSpace.activeCategoryID != nil {
+                    app.releaseSpace.closeCategory()
+                    return .handled
+                }
+                return .ignored
+            }
             return app.cancelCutIfNeeded() ? .handled : .ignored
         }
         .alert(
@@ -157,7 +177,7 @@ struct ContentView: View {
         .alert("确定要清倒废纸篓吗？", isPresented: $app.pendingEmptyTrash) {
             Button("取消", role: .cancel) {}
             Button("清倒废纸篓", role: .destructive) {
-                app.actions.emptyTrash(in: app.browser)
+                app.confirmEmptyTrash()
             }
         } message: {
             Text("废纸篓中的所有项目都将被永久删除。此操作不可撤销。")
@@ -191,6 +211,9 @@ struct ContentView: View {
             syncSidebarSelection()
             syncPreviewSelection()
             saveLastLocation()
+        }
+        .onChange(of: app.activeSpecialView) { _, _ in
+            syncSidebarSelection()
         }
     }
 
@@ -231,20 +254,20 @@ struct ContentView: View {
 
     private var permanentDeleteTitle: String {
         guard let entries = app.pendingPermanentDelete?.entries, let first = entries.first else {
-            return "确定要立即删除吗？"
+            return String(localized: "确定要立即删除吗？")
         }
         if entries.count == 1 {
-            return "确定要立即删除“\(first.name)”吗？"
+            return String(localized: "确定要立即删除“\(first.name)”吗？")
         }
-        return "确定要立即删除这 \(entries.count) 个项目吗？"
+        return String(localized: "确定要立即删除这 \(entries.count) 个项目吗？")
     }
 
     private func permanentDeleteMessage(for entries: [FileEntry]) -> String {
-        guard let first = entries.first else { return "此操作不可撤销。" }
+        guard let first = entries.first else { return String(localized: "此操作不可撤销。") }
         if entries.count == 1 {
-            return "“\(first.name)”将被永久删除。此操作不可撤销。"
+            return String(localized: "“\(first.name)”将被永久删除。此操作不可撤销。")
         }
-        return "包括“\(first.name)”在内的 \(entries.count) 个项目将被永久删除。此操作不可撤销。"
+        return String(localized: "包括“\(first.name)”在内的 \(entries.count) 个项目将被永久删除。此操作不可撤销。")
     }
 
     /// 当前窗口所有标签页、双栏两侧正在显示的目录，以及列表里展开的子目录，交给 FSEvents 监听。
@@ -266,11 +289,68 @@ struct ContentView: View {
     // MARK: - Menu actions
 
     private var commandActions: BrowserCommandActions {
+        let isReleaseSpace = app.activeSpecialView == .releaseSpace
         let browser = app.browser
         let actions = app.actions
+        let fm = FileManager.default
+
+        if isReleaseSpace {
+            var result = BrowserCommandActions()
+            result.hasSelection = false
+            result.canPaste = false
+            result.canGoForward = false
+            result.canGoBack = true
+            result.canCloseTab = false
+            result.isDualPane = false
+            result.canUndo = app.undoHistory.canUndo
+
+            result.goBack = {
+                if app.releaseSpace.activeCategoryID != nil {
+                    app.releaseSpace.closeCategory()
+                } else {
+                    app.closeSpecialView()
+                }
+            }
+            result.selectAll = {
+                if let categoryID = app.releaseSpace.activeCategoryID {
+                    app.releaseSpace.selectAll(in: categoryID)
+                }
+            }
+            result.refresh = { app.releaseSpace.rescan() }
+            result.undoLastAction = { app.actions.undoLastAction() }
+            result.search = { SearchWindowManager.shared.show(for: app) }
+            result.toggleCommandPalette = { app.toggleCommandPalette() }
+            result.goToFolder = { app.presentGoToFolder() }
+            result.connectToServer = { app.presentConnectToServer() }
+            result.goHome = {
+                app.navigateToFolder(fm.homeDirectoryForCurrentUser)
+            }
+            result.goDesktop = {
+                if let url = fm.urls(for: .desktopDirectory, in: .userDomainMask).first {
+                    app.navigateToFolder(url)
+                }
+            }
+            result.goDocuments = {
+                if let url = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
+                    app.navigateToFolder(url)
+                }
+            }
+            result.goDownloads = {
+                if let url = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first {
+                    app.navigateToFolder(url)
+                }
+            }
+            result.goApplications = {
+                app.navigateToFolder(URL(fileURLWithPath: "/Applications", isDirectory: true))
+            }
+            result.newTab = { app.createNewTab() }
+            result.saveWorkspace = { app.presentSaveWorkspace() }
+            return result
+        }
+
         let selection = browser.activeSelection
         let selectedEntries = browser.activeSelectionEntries
-        let directory = browser.activeDirectory ?? FileManager.default.homeDirectoryForCurrentUser
+        let directory = browser.activeDirectory ?? fm.homeDirectoryForCurrentUser
 
         var result = BrowserCommandActions()
         result.hasSelection = !selectedEntries.isEmpty
@@ -337,7 +417,13 @@ struct ContentView: View {
             }
         }
         result.newFolder = { actions.createFolder(in: directory, in: browser) }
-        result.refresh = { browser.reloadAll() }
+        result.refresh = {
+            if app.activeSpecialView == .releaseSpace {
+                app.releaseSpace.rescan()
+            } else {
+                browser.reloadAll()
+            }
+        }
         result.search = { SearchWindowManager.shared.show(for: app) }
         result.goBack = { browser.goBack() }
         result.goForward = { browser.goForward() }
@@ -347,7 +433,6 @@ struct ContentView: View {
         result.editLocation = { app.requestPathBarEdit() }
         result.connectToServer = { app.presentConnectToServer() }
 
-        let fm = FileManager.default
         result.goHome = {
             app.navigateToFolder(fm.homeDirectoryForCurrentUser)
         }
@@ -385,6 +470,10 @@ struct ContentView: View {
     // MARK: - Sync
 
     private func syncSidebarSelection() {
+        if app.activeSpecialView == .releaseSpace {
+            sidebarSelection = SpecialView.releaseSpace.sidebarSelectionID
+            return
+        }
         guard let root = app.browser.rootURL?.standardizedFileURL else { return }
 
         if let location = SidebarLocation.commonLocations().first(where: {

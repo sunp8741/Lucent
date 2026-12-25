@@ -22,23 +22,25 @@ enum NetworkMountError: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         switch self {
         case .cancelled:
-            "已取消连接。"
+            String(localized: "已取消连接。")
         case .authenticationFailed:
-            "认证失败，请检查用户名和密码。"
+            String(localized: "认证失败，请检查用户名和密码。")
         case .hostUnreachable:
-            "无法访问服务器，请检查地址与网络连接。"
+            String(localized: "无法访问服务器，请检查地址与网络连接。")
         case .connectionRefused:
-            "服务器拒绝了连接，请确认对应服务已开启。"
+            String(localized: "服务器拒绝了连接，请确认对应服务已开启。")
         case .timedOut:
-            "连接超时，请稍后重试。"
+            String(localized: "连接超时，请稍后重试。")
         case .notFound:
-            "未找到服务器或指定的共享路径。"
+            String(localized: "未找到服务器或指定的共享路径。")
         case .unsupportedProtocol:
-            "系统不支持该连接协议。"
+            String(localized: "系统不支持该连接协议。")
         case .emptyMountPoints:
-            "服务器已响应，但未返回可用的挂载路径。"
+            String(localized: "服务器已响应，但未返回可用的挂载路径。")
         case .systemError(let code, let message):
-            message.isEmpty ? "无法连接到服务器（错误码 \(code)）。" : "无法连接到服务器：\(message)（错误码 \(code)）"
+            message.isEmpty
+                ? String(localized: "无法连接到服务器（错误码 \(code)）。")
+                : String(localized: "无法连接到服务器：\(message)（错误码 \(code)）")
         }
     }
 }

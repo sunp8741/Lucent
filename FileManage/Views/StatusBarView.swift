@@ -83,7 +83,7 @@ struct StatusBarView: View {
     private var selectionSummary: some View {
         let count = selectedEntries.count
         if count > 1 {
-            Text("·")
+            Text(verbatim: "·")
                 .foregroundStyle(.tertiary)
             if selectedFileTotalBytes > 0 {
                 Text("已选 \(count) 项（\(formatByteCount(selectedFileTotalBytes))）")
@@ -93,7 +93,7 @@ struct StatusBarView: View {
                     .monospacedDigit()
             }
         } else if let selection = selectedEntries.first {
-            Text("·")
+            Text(verbatim: "·")
                 .foregroundStyle(.tertiary)
             Text(selection.displayName(includingExtension: app.settings.showFileExtensions))
                 .lineLimit(1)

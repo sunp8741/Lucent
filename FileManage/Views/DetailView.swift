@@ -10,7 +10,17 @@ struct DetailView: View {
             ?? FileManager.default.homeDirectoryForCurrentUser
     }
 
+    private var isReleaseSpaceActive: Bool {
+        app.activeSpecialView == .releaseSpace
+    }
+
     private var windowTitle: String {
+        if isReleaseSpaceActive {
+            if let categoryID = app.releaseSpace.activeCategoryID {
+                return String(localized: "智能清理 · \(categoryID.title)")
+            }
+            return String(localized: "智能清理")
+        }
         let root = app.browser.rootURL ?? directory
         return FileManager.default.displayName(atPath: root.path)
     }
@@ -21,29 +31,36 @@ struct DetailView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                TabBarView()
+            if isReleaseSpaceActive {
+                ReleaseSpaceView(session: app.releaseSpace)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 0) {
+                    TabBarView()
 
-                ZStack(alignment: .bottom) {
-                    if isDualPane {
-                        DualPaneBrowserView(tab: app.tabManager.activeTab)
-                    } else {
-                        DirectoryContentView(browser: app.tabManager.activeTab.leftBrowser)
+                    ZStack(alignment: .bottom) {
+                        if isDualPane {
+                            DualPaneBrowserView(tab: app.tabManager.activeTab)
+                        } else {
+                            DirectoryContentView(browser: app.tabManager.activeTab.leftBrowser)
+                        }
+                        QuickActionBar()
+                            .animation(.snappy(duration: 0.2), value: app.browser.activeSelectionEntries.count)
                     }
-                    QuickActionBar()
-                        .animation(.snappy(duration: 0.2), value: app.browser.activeSelectionEntries.count)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                bottomBars
-            }
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    bottomBars
+                }
 
-            if app.settings.showInspector {
-                Divider()
-                InspectorPanelView()
-                    .transition(.move(edge: .trailing))
+                if app.settings.showInspector {
+                    Divider()
+                    InspectorPanelView(isCompactWidth: isDualPane)
+                        .transition(.move(edge: .trailing))
+                }
             }
         }
         .animation(.snappy(duration: 0.18), value: app.settings.showInspector)
@@ -93,88 +110,129 @@ struct DetailView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItemGroup(placement: .navigation) {
-            Button {
-                app.browser.goBack()
-            } label: {
-                Image(systemName: "chevron.left")
-            }
-            .disabled(!app.browser.canGoBack)
-            .help("后退 (⌘[)")
-
-            Button {
-                app.browser.goForward()
-            } label: {
-                Image(systemName: "chevron.right")
-            }
-            .disabled(!app.browser.canGoForward)
-            .help("前进 (⌘])")
-        }
-
-        // 视图切换独立成组，简洁清晰。
-        ToolbarItemGroup(placement: .primaryAction) {
-            ViewModeMenu()
-        }
-
-        if #available(macOS 26, *) {
-            ToolbarSpacer(.fixed)
-        }
-
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button {
-                app.tabManager.activeTab.toggleDualPane()
-            } label: {
-                Image(systemName: isDualPane ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
-            }
-            .help(isDualPane ? "关闭双栏模式 (⌥⌘D)" : "开启双栏模式 (⌥⌘D)")
-
-            Button {
-                SearchWindowManager.shared.show(for: app)
-            } label: {
-                Image(systemName: "magnifyingglass")
-            }
-            .help("搜索 (⌘F)")
-
-            if app.clipboard.hasCopiedFiles {
+        if isReleaseSpaceActive {
+            ToolbarItemGroup(placement: .navigation) {
                 Button {
-                    app.pasteIntoCurrentDirectory()
+                    if app.releaseSpace.activeCategoryID != nil {
+                        app.releaseSpace.closeCategory()
+                    } else {
+                        app.closeSpecialView()
+                    }
                 } label: {
-                    Image(systemName: "doc.on.clipboard")
+                    Image(systemName: "chevron.left")
                 }
-                .help("粘贴到当前目录 (⌘V)")
+                .help(app.releaseSpace.activeCategoryID != nil ? String(localized: "返回智能清理") : String(localized: "返回文件浏览"))
             }
 
-            if app.transferManager.hasTasks {
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button {
-                    showTransfers.toggle()
+                    SearchWindowManager.shared.show(for: app)
                 } label: {
-                    transferProgressIcon
+                    Image(systemName: "magnifyingglass")
                 }
-                .help("查看文件传输进度")
-                .popover(isPresented: $showTransfers, arrowEdge: .bottom) {
-                    TransferProgressPopover(transferManager: app.transferManager)
+                .help("搜索 (⌘F)")
+
+                if app.transferManager.hasTasks {
+                    Button {
+                        showTransfers.toggle()
+                    } label: {
+                        transferProgressIcon
+                    }
+                    .help("查看文件传输进度")
+                    .popover(isPresented: $showTransfers, arrowEdge: .bottom) {
+                        TransferProgressPopover(transferManager: app.transferManager)
+                    }
+                }
+
+                SettingsLink {
+                    Image(systemName: "gearshape")
+                }
+                .help("设置 (⌘,)")
+            }
+        } else {
+            ToolbarItemGroup(placement: .navigation) {
+                Button {
+                    app.browser.goBack()
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .disabled(!app.browser.canGoBack)
+                .help("后退 (⌘[)")
+
+                Button {
+                    app.browser.goForward()
+                } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .disabled(!app.browser.canGoForward)
+                .help("前进 (⌘])")
+            }
+
+            // 视图切换独立成组，简洁清晰。
+            ToolbarItemGroup(placement: .primaryAction) {
+                ViewModeMenu()
+            }
+
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.fixed)
+            }
+
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    app.tabManager.activeTab.toggleDualPane()
+                } label: {
+                    Image(systemName: isDualPane ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
+                }
+                .help(isDualPane ? String(localized: "关闭双栏模式 (⌥⌘D)") : String(localized: "开启双栏模式 (⌥⌘D)"))
+
+                Button {
+                    SearchWindowManager.shared.show(for: app)
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .help("搜索 (⌘F)")
+
+                if app.clipboard.hasCopiedFiles {
+                    Button {
+                        app.pasteIntoCurrentDirectory()
+                    } label: {
+                        Image(systemName: "doc.on.clipboard")
+                    }
+                    .help("粘贴到当前目录 (⌘V)")
+                }
+
+                if app.transferManager.hasTasks {
+                    Button {
+                        showTransfers.toggle()
+                    } label: {
+                        transferProgressIcon
+                    }
+                    .help("查看文件传输进度")
+                    .popover(isPresented: $showTransfers, arrowEdge: .bottom) {
+                        TransferProgressPopover(transferManager: app.transferManager)
+                    }
                 }
             }
-        }
 
-        if #available(macOS 26, *) {
-            ToolbarSpacer(.fixed)
-        }
-
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button {
-                app.toggleInspector()
-            } label: {
-                Image(systemName: app.settings.showInspector ? "info.circle.fill" : "info.circle")
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.fixed)
             }
-            .help(app.settings.showInspector ? "隐藏检查器 (⌘I)" : "显示检查器 (⌘I)")
 
-            MoreActionsMenu()
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    app.toggleInspector()
+                } label: {
+                    Image(systemName: app.settings.showInspector ? "info.circle.fill" : "info.circle")
+                }
+                .help(app.settings.showInspector ? String(localized: "隐藏检查器 (⌘I)") : String(localized: "显示检查器 (⌘I)"))
 
-            SettingsLink {
-                Image(systemName: "gearshape")
+                MoreActionsMenu()
+
+                SettingsLink {
+                    Image(systemName: "gearshape")
+                }
+                .help("设置 (⌘,)")
             }
-            .help("设置 (⌘,)")
         }
     }
 }

@@ -1,6 +1,22 @@
 import Foundation
 import Observation
 
+enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
+    case system
+    case zhHans = "zh-Hans"
+    case en
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: String(localized: "跟随系统")
+        case .zhHans: "简体中文"
+        case .en: "English"
+        }
+    }
+}
+
 enum IconSize: String, CaseIterable, Identifiable, Sendable {
     case small
     case medium
@@ -10,9 +26,9 @@ enum IconSize: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .small: "小"
-        case .medium: "中"
-        case .large: "大"
+        case .small: String(localized: "小")
+        case .medium: String(localized: "中")
+        case .large: String(localized: "大")
         }
     }
 
@@ -47,14 +63,14 @@ enum SidebarItemID: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .home: "主目录"
-        case .desktop: "桌面"
-        case .downloads: "下载"
-        case .documents: "文稿"
-        case .icloud: "iCloud 云盘"
-        case .applications: "应用程序"
-        case .volumes: "磁盘"
-        case .trash: "废纸篓"
+        case .home: String(localized: "主目录")
+        case .desktop: String(localized: "桌面")
+        case .downloads: String(localized: "下载")
+        case .documents: String(localized: "文稿")
+        case .icloud: String(localized: "iCloud 云盘")
+        case .applications: String(localized: "应用程序")
+        case .volumes: String(localized: "磁盘")
+        case .trash: String(localized: "废纸篓")
         }
     }
 
@@ -83,11 +99,11 @@ enum NewTabDefaultLocation: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .home: "个人主目录"
-        case .documents: "文稿"
-        case .downloads: "下载"
-        case .desktop: "桌面"
-        case .custom: "自定义位置…"
+        case .home: String(localized: "个人主目录")
+        case .documents: String(localized: "文稿")
+        case .downloads: String(localized: "下载")
+        case .desktop: String(localized: "桌面")
+        case .custom: String(localized: "自定义位置…")
         }
     }
 }
@@ -100,8 +116,8 @@ enum ReturnKeyAction: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .open: "打开"
-        case .rename: "重新命名（访达习惯）"
+        case .open: String(localized: "打开")
+        case .rename: String(localized: "重新命名（访达习惯）")
         }
     }
 }
@@ -114,8 +130,8 @@ enum DateFormatStyle: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .relative: "相对日期（今天 / 昨天）"
-        case .absolute: "完整日期（YYYY/MM/DD）"
+        case .relative: String(localized: "相对日期（今天 / 昨天）")
+        case .absolute: String(localized: "完整日期（YYYY/MM/DD）")
         }
     }
 }
@@ -168,6 +184,7 @@ struct OpenCommand: Codable, Identifiable, Hashable, Sendable {
 final class AppSettings {
 
     static let shared = AppSettings()
+    static let statusBarSettingsDidChangeNotification = Notification.Name("AppSettings.statusBarSettingsDidChange")
 
     private enum Keys {
         static let showHiddenFiles = "settings.showHiddenFiles"
@@ -197,6 +214,10 @@ final class AppSettings {
         static let commandPaletteShortcut = "settings.commandPaletteShortcut"
         static let favoriteServers = "settings.favoriteServers"
         static let recentServers = "settings.recentServers"
+        static let showStatusBarIcon = "settings.showStatusBarIcon"
+        static let statusBarMonitoredPaths = "settings.statusBarMonitoredPaths"
+        static let appLanguage = "settings.appLanguage"
+        static let appleLanguages = "AppleLanguages"
     }
 
     static let maxDirectoryStates = 500
@@ -205,6 +226,30 @@ final class AppSettings {
     static let maxRecentServers = 20
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let initialAppLanguage: AppLanguage
+
+    var appLanguage: AppLanguage {
+        didSet {
+            defaults.set(appLanguage.rawValue, forKey: Keys.appLanguage)
+            guard appLanguage != oldValue else { return }
+            Self.syncAppleLanguages(for: appLanguage, in: defaults)
+        }
+    }
+
+    var requiresRelaunchForLanguageChange: Bool {
+        appLanguage != initialAppLanguage
+    }
+
+    private static func syncAppleLanguages(for language: AppLanguage, in defaults: UserDefaults) {
+        switch language {
+        case .system:
+            defaults.removeObject(forKey: Keys.appleLanguages)
+        case .zhHans:
+            defaults.set(["zh-Hans"], forKey: Keys.appleLanguages)
+        case .en:
+            defaults.set(["en"], forKey: Keys.appleLanguages)
+        }
+    }
 
     var showHiddenFiles: Bool {
         didSet { defaults.set(showHiddenFiles, forKey: Keys.showHiddenFiles) }
@@ -320,6 +365,32 @@ final class AppSettings {
         didSet { defaults.set(showSidebarTags, forKey: Keys.showSidebarTags) }
     }
 
+    var showStatusBarIcon: Bool {
+        didSet {
+            defaults.set(showStatusBarIcon, forKey: Keys.showStatusBarIcon)
+            if oldValue != showStatusBarIcon {
+                postStatusBarSettingsDidChange()
+            }
+        }
+    }
+
+    var statusBarMonitoredPaths: [String] {
+        didSet {
+            let normalized = StatusBarRecentFilesLogic.normalizedUniquePaths(statusBarMonitoredPaths)
+            if statusBarMonitoredPaths != normalized {
+                statusBarMonitoredPaths = normalized
+                return
+            }
+            defaults.set(normalized, forKey: Keys.statusBarMonitoredPaths)
+            if normalized != lastPersistedStatusBarPaths {
+                lastPersistedStatusBarPaths = normalized
+                postStatusBarSettingsDidChange()
+            }
+        }
+    }
+
+    @ObservationIgnored private var lastPersistedStatusBarPaths: [String] = []
+
     var workspaces: [WorkspacePreset] {
         didSet { saveJSON(workspaces, forKey: Keys.workspaces) }
     }
@@ -341,6 +412,9 @@ final class AppSettings {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        let loadedLanguage = AppLanguage(rawValue: defaults.string(forKey: Keys.appLanguage) ?? "") ?? .system
+        self.initialAppLanguage = loadedLanguage
+        self.appLanguage = loadedLanguage
         self.showHiddenFiles = defaults.object(forKey: Keys.showHiddenFiles) as? Bool ?? false
         self.showFileExtensions = defaults.object(forKey: Keys.showFileExtensions) as? Bool ?? true
         self.iconSize = IconSize(rawValue: defaults.string(forKey: Keys.iconSize) ?? "") ?? .medium
@@ -377,6 +451,15 @@ final class AppSettings {
         self.showStatusBar = defaults.object(forKey: Keys.showStatusBar) as? Bool ?? true
         self.showInspector = defaults.object(forKey: Keys.showInspector) as? Bool ?? false
         self.showSidebarTags = defaults.object(forKey: Keys.showSidebarTags) as? Bool ?? true
+        self.showStatusBarIcon = defaults.object(forKey: Keys.showStatusBarIcon) as? Bool ?? true
+        let initialStatusBarPaths: [String]
+        if let stored = defaults.stringArray(forKey: Keys.statusBarMonitoredPaths) {
+            initialStatusBarPaths = StatusBarRecentFilesLogic.normalizedUniquePaths(stored)
+        } else {
+            initialStatusBarPaths = StatusBarRecentFilesLogic.defaultMonitoredPaths()
+        }
+        self.statusBarMonitoredPaths = initialStatusBarPaths
+        self.lastPersistedStatusBarPaths = initialStatusBarPaths
         self.workspaces = Self.loadJSON([WorkspacePreset].self, from: defaults, forKey: Keys.workspaces) ?? []
 
         if let storedVisits = Self.loadJSON([DirectoryVisitRecord].self, from: defaults, forKey: Keys.directoryVisits) {
@@ -628,6 +711,48 @@ final class AppSettings {
         workspaces.removeAll { $0.id == id }
     }
 
+    // MARK: - Status bar recent files
+
+    func addStatusBarMonitoredPath(_ url: URL) {
+        addStatusBarMonitoredPaths([url])
+    }
+
+    func addStatusBarMonitoredPaths(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        var existingKeys = Set(statusBarMonitoredPaths.map(StatusBarRecentFilesLogic.canonicalPath(for:)))
+        var additions: [String] = []
+        for url in urls {
+            let candidate = url.standardizedFileURL.path
+            let candidateKey = StatusBarRecentFilesLogic.canonicalPath(for: candidate)
+            guard existingKeys.insert(candidateKey).inserted else { continue }
+            additions.append(candidate)
+        }
+        guard !additions.isEmpty else { return }
+        statusBarMonitoredPaths.append(contentsOf: additions)
+    }
+
+    func removeStatusBarMonitoredPath(_ path: String) {
+        let targetKey = StatusBarRecentFilesLogic.canonicalPath(for: path)
+        let updated = statusBarMonitoredPaths.filter {
+            StatusBarRecentFilesLogic.canonicalPath(for: $0) != targetKey
+        }
+        guard updated != statusBarMonitoredPaths else { return }
+        statusBarMonitoredPaths = updated
+    }
+
+    func resetStatusBarMonitoredPaths() {
+        let defaults = StatusBarRecentFilesLogic.defaultMonitoredPaths()
+        guard statusBarMonitoredPaths != defaults else { return }
+        statusBarMonitoredPaths = defaults
+    }
+
+    private func postStatusBarSettingsDidChange() {
+        NotificationCenter.default.post(
+            name: Self.statusBarSettingsDidChangeNotification,
+            object: self
+        )
+    }
+
     // MARK: - Context menu
 
     func resetContextMenu() {
@@ -656,22 +781,11 @@ final class AppSettings {
     private static func loadContextMenuItems(from defaults: UserDefaults) -> [ContextMenuEntry] {
         guard
             let data = defaults.data(forKey: Keys.contextMenuItems),
-            let decoded = try? JSONDecoder().decode([ContextMenuEntry].self, from: data),
-            !decoded.isEmpty
+            let decoded = try? JSONDecoder().decode([ContextMenuEntry].self, from: data)
         else {
             return ContextMenuEntry.defaults
         }
 
-        // 补齐新版本新增的菜单项，并去重，保证配置始终完整。
-        var result: [ContextMenuEntry] = []
-        var seen = Set<ContextMenuItemID>()
-        for entry in decoded where !seen.contains(entry.id) {
-            seen.insert(entry.id)
-            result.append(entry)
-        }
-        for entry in ContextMenuEntry.defaults where !seen.contains(entry.id) {
-            result.append(entry)
-        }
-        return result
+        return ContextMenuEntry.mergedWithDefaults(decoded)
     }
 }

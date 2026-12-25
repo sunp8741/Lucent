@@ -26,8 +26,9 @@ struct FileManageApp: App {
 /// 每个窗口持有独立的 AppState，共享设置与外部打开路由。
 private struct WindowRootView: View {
     @State private var appState = AppState()
-    @State private var windowBox = WeakWindowBox()
+    @State private var windowRef = WeakWindowRef()
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         ContentView()
@@ -35,16 +36,21 @@ private struct WindowRootView: View {
             .environment(appState.settings)
             .environment(appState.locations)
             .frame(minWidth: 820, minHeight: 520)
-            .background(WindowReader { window in
-                windowBox.window = window
-                guard let window else { return }
-                AppWindows.shared.register(window: window, appState: appState)
+            .background(WindowReader { newWindow in
+                if let previous = windowRef.window, previous !== newWindow {
+                    AppWindows.shared.unregister(window: previous)
+                }
+                windowRef.window = newWindow
+                if let newWindow {
+                    AppWindows.shared.register(window: newWindow, appState: appState)
+                }
             })
             .onOpenURL { url in
-                AppWindows.shared.handleExternalOpen([url], from: windowBox.window)
+                AppWindows.shared.handleExternalOpen([url], from: windowRef.window)
             }
             .onAppear {
                 AppWindows.shared.openNewWindow = { openWindow(id: "main") }
+                AppWindows.shared.openSettingsWindow = { openSettings() }
             }
     }
 }

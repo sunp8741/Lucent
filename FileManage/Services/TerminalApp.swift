@@ -15,7 +15,7 @@ struct TerminalApp: Identifiable, Hashable, Sendable {
     }
 
     static let supportedCandidates: [Candidate] = [
-        Candidate(name: "终端", bundleIDs: ["com.apple.Terminal"]),
+        Candidate(name: String(localized: "终端"), bundleIDs: ["com.apple.Terminal"]),
         Candidate(name: "iTerm2", bundleIDs: ["com.googlecode.iterm2"]),
         Candidate(name: "Warp", bundleIDs: ["dev.warp.Warp-Stable"]),
         Candidate(name: "Ghostty", bundleIDs: ["com.mitchellh.ghostty"]),

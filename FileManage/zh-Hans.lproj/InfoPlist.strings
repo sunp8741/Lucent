@@ -1,2 +1,4 @@
 "CFBundleName" = "文件管理器";
 "CFBundleDisplayName" = "文件管理器";
+"NSAppleEventsUsageDescription" = "用于在“访达”中显示所选文件的简介。";
+"NSLocalNetworkUsageDescription" = "用于在“连接服务器”中发现局域网内的 SMB、WebDAV 和 FTP 文件服务器。";

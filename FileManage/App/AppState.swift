@@ -34,6 +34,12 @@ final class AppState {
     let undoHistory: UndoHistory
     let clipboard: ClipboardWatcher
     let transferManager: FileTransferManager
+    let releaseSpace: ReleaseSpaceSession
+
+    /// 文件内容或元数据（如原地旋转、清除 EXIF、访达标签）变更后递增，驱动缩略图与检查器重拉。
+    var fileContentRevision: Int = 0
+    /// 当前激活的非目录特殊视图（如「释放空间」）。
+    var activeSpecialView: SpecialView? = nil
 
     var browser: BrowserModel {
         tabManager.activeTab.browser
@@ -94,6 +100,7 @@ final class AppState {
         let preview = PreviewManager()
         let undoHistory = UndoHistory()
         let transferManager = FileTransferManager()
+        let releaseSpace = ReleaseSpaceSession()
         let actions = FileActions(
             browserProvider: { [weak tabManager] in
                 tabManager?.activeTab.browser ?? BrowserModel()
@@ -112,6 +119,35 @@ final class AppState {
         self.transferManager = transferManager
         self.actions = actions
         self.clipboard = ClipboardWatcher()
+        self.releaseSpace = releaseSpace
+
+        releaseSpace.onRegisterUndo = { [weak self] title, perform in
+            self?.undoHistory.push(title, perform)
+        }
+        releaseSpace.onRegisterUndoWithID = { [weak self] title, id, perform in
+            self?.undoHistory.push(title, id: id, perform)
+        }
+        releaseSpace.onInvalidateDirectories = { [weak self] directories in
+            guard let self else { return }
+            for dir in directories {
+                DirectoryLoader.shared.invalidate(dir)
+            }
+            for tab in self.tabManager.tabs {
+                for paneBrowser in [tab.leftBrowser, tab.rightBrowser] {
+                    for dir in directories {
+                        paneBrowser.refreshDirectory(dir)
+                        if paneBrowser.expandedDirectories.contains(where: {
+                            $0.standardizedFileURL == dir.standardizedFileURL
+                        }) {
+                            paneBrowser.reloadExpandedSubtree(dir)
+                        }
+                    }
+                }
+            }
+        }
+        releaseSpace.onError = { [weak self] message in
+            self?.errorMessage = message
+        }
 
         actions.presentError = { [weak self] message in
             self?.errorMessage = message
@@ -119,19 +155,37 @@ final class AppState {
         actions.onClipboardChanged = { [weak self] in
             self?.clipboard.refresh()
         }
+        actions.onFileContentChanged = { [weak self] in
+            self?.fileContentRevision &+= 1
+        }
 
         preview.onClose = { [weak self] in
             self?.browser.requestFocusForActiveColumn()
         }
 
         tabManager.onActiveTabChanged = { [weak self] tab in
+            self?.activeSpecialView = nil
             self?.cancelPendingInlineRename()
             self?.preview.close()
             tab.browser.requestFocusForActiveColumn()
         }
     }
 
+    func openSpecialView(_ view: SpecialView) {
+        cancelPendingInlineRename()
+        preview.close()
+        activeSpecialView = view
+        if view == .releaseSpace {
+            releaseSpace.startScanIfNeeded()
+        }
+    }
+
+    func closeSpecialView() {
+        activeSpecialView = nil
+    }
+
     func createNewTab(url: URL? = nil) {
+        activeSpecialView = nil
         let target = url ?? settings.resolvedNewTabURL
         tabManager.newTab(url: target, recordVisit: url != nil)
     }
@@ -185,6 +239,7 @@ final class AppState {
     /// 外部应用“在访达中显示/打开文件夹”时调用。
     func handleExternalOpen(_ urls: [URL], in window: NSWindow? = nil) {
         guard let url = urls.first else { return }
+        activeSpecialView = nil
         browser.reveal(url)
 
         // 接管后窗口可能已关闭或不在前台，主动带出来，否则看起来“没有反应”。
@@ -263,6 +318,26 @@ final class AppState {
         pendingEmptyTrash = true
     }
 
+    func confirmEmptyTrash() {
+        actions.emptyTrash(in: browser)
+        guard activeSpecialView == .releaseSpace || releaseSpace.hasCompletedScan else { return }
+        Task { @MainActor [weak self] in
+            // 短暂等待异步删除任务注册进 transferManager
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let self else { return }
+            let deadline = ContinuousClock.now + .seconds(60)
+            while ContinuousClock.now < deadline {
+                guard !Task.isCancelled else { return }
+                let hasActiveDelete = self.transferManager.activeTasks.contains { $0.kind == .delete }
+                if !hasActiveDelete {
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            self.releaseSpace.refreshStorageOverview()
+        }
+    }
+
     // MARK: - Navigation & Creation helpers
 
     func requestPathBarEdit() {
@@ -287,6 +362,7 @@ final class AppState {
     }
 
     func handleConnectedServer(_ outcome: ConnectMountOutcome) {
+        activeSpecialView = nil
         locations.refresh()
         browser.navigate(to: outcome.primaryURL)
         for extraURL in outcome.additionalTabURLs {
@@ -332,6 +408,7 @@ final class AppState {
     }
 
     func applyWorkspace(_ preset: WorkspacePreset) {
+        activeSpecialView = nil
         tabManager.applyWorkspace(preset)
     }
 
@@ -351,12 +428,24 @@ final class AppState {
     }
 
     func navigateToFolder(_ url: URL) {
+        activeSpecialView = nil
         browser.navigate(to: url)
     }
 
     func createFile(template: FileTemplate, in directory: URL, targetBrowser: BrowserModel? = nil) {
         let target = targetBrowser ?? browser
         actions.createFile(template: template, in: directory, in: target) { [weak self] entry in
+            self?.beginInlineRenameWhenVisible(entry: entry, target: target)
+        }
+    }
+
+    func createFolderWithSelection(
+        _ entries: [FileEntry],
+        anchorEntry: FileEntry,
+        targetBrowser: BrowserModel? = nil
+    ) {
+        let target = targetBrowser ?? browser
+        actions.createFolderWithSelection(entries, anchorEntry: anchorEntry, in: target) { [weak self] entry in
             self?.beginInlineRenameWhenVisible(entry: entry, target: target)
         }
     }
@@ -416,7 +505,8 @@ final class AppState {
                   !self.hasBlockingModalSheet,
                   !self.isCommandPalettePresented,
                   self.isBrowserVisibleInActiveTab(target),
-                  target.activeDirectory?.hasSameFileLocation(as: targetDirectory) == true,
+                  (target.activeDirectory?.hasSameFileLocation(as: targetDirectory) == true
+                      || target.expandedDirectories.contains { $0.hasSameFileLocation(as: targetDirectory) }),
                   self.isEntryCurrentlyVisible(entry, in: target)
             else { return }
             self.renameErrorMessage = nil

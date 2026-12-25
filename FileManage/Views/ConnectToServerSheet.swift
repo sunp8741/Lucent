@@ -406,22 +406,22 @@ struct ConnectToServerSheet: View {
             helpRow(
                 protocolTitle: "SMB",
                 badgeColor: .blue,
-                example: "smb://192.168.1.10/共享名  或  smb://nas.local",
-                note: "读写挂载（兼容 cifs://）。省略共享名时由系统弹出共享选择窗。"
+                example: String(localized: "smb://192.168.1.10/共享名  或  smb://nas.local"),
+                note: String(localized: "读写挂载（兼容 cifs://）。省略共享名时由系统弹出共享选择窗。")
             )
 
             helpRow(
                 protocolTitle: "WebDAV",
                 badgeColor: .purple,
-                example: "https://dav.example.com/路径",
-                note: "读写挂载，支持 http://、https://、webdav://、dav://、webdavs://、davs://。"
+                example: String(localized: "https://dav.example.com/路径"),
+                note: String(localized: "读写挂载，支持 http://、https://、webdav://、dav://、webdavs://、davs://。")
             )
 
             helpRow(
                 protocolTitle: "FTP",
                 badgeColor: .orange,
                 example: "ftp://192.168.1.20",
-                note: "macOS 原生只读挂载，支持浏览与下载。"
+                note: String(localized: "macOS 原生只读挂载，支持浏览与下载。")
             )
 
             Divider()
@@ -488,7 +488,7 @@ struct ConnectToServerSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if discovery.servers.isEmpty {
                 VStack(spacing: 6) {
-                    Text(discovery.isScanning ? "正在搜索局域网内的服务器…" : "暂未发现可用服务器")
+                    Text(discovery.isScanning ? String(localized: "正在搜索局域网内的服务器…") : String(localized: "暂未发现可用服务器"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     Text("自动扫描 SMB、WebDAV 和 FTP 服务（Bonjour）。")
@@ -541,7 +541,7 @@ struct ConnectToServerSheet: View {
         }
         let subtitle: String = {
             if let address = server.resolvedAddress { return address }
-            return server.isResolving ? "正在解析地址…" : "未能解析地址"
+            return server.isResolving ? String(localized: "正在解析地址…") : String(localized: "未能解析地址")
         }()
         let isHighlighted = server.resolvedAddress != nil && viewModel.inputAddress == server.resolvedAddress
 

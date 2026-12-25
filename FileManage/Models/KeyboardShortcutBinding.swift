@@ -324,9 +324,9 @@ enum BuiltInShortcutCatalog {
 
         var title: String {
             switch self {
-            case .navigation: "导航"
-            case .workspace: "标签页、双栏与视图"
-            case .file: "文件操作"
+            case .navigation: String(localized: "导航")
+            case .workspace: String(localized: "标签页、双栏与视图")
+            case .file: String(localized: "文件操作")
             }
         }
     }
@@ -353,78 +353,78 @@ enum BuiltInShortcutCatalog {
         Entry(
             id: "nav.backForward",
             group: .navigation,
-            title: "后退 / 前进",
+            title: String(localized: "后退 / 前进"),
             displayKeys: "⌘[  /  ⌘]",
             specs: [
-                BindingSpec(binding: .init(key: "[", modifiers: .command), label: "后退"),
-                BindingSpec(binding: .init(key: "]", modifiers: .command), label: "前进")
+                BindingSpec(binding: .init(key: "[", modifiers: .command), label: String(localized: "后退")),
+                BindingSpec(binding: .init(key: "]", modifiers: .command), label: String(localized: "前进"))
             ]
         ),
         Entry(
             id: "nav.up",
             group: .navigation,
-            title: "上级目录",
+            title: String(localized: "上级目录"),
             displayKeys: "⌘↑",
             specs: [
-                BindingSpec(binding: .init(key: "up", modifiers: .command), label: "上级目录")
+                BindingSpec(binding: .init(key: "up", modifiers: .command), label: String(localized: "上级目录"))
             ]
         ),
         Entry(
             id: "nav.goToFolder",
             group: .navigation,
-            title: "前往文件夹",
+            title: String(localized: "前往文件夹"),
             displayKeys: "⇧⌘G",
             specs: [
-                BindingSpec(binding: .init(key: "g", modifiers: [.command, .shift]), label: "前往文件夹")
+                BindingSpec(binding: .init(key: "g", modifiers: [.command, .shift]), label: String(localized: "前往文件夹"))
             ]
         ),
         Entry(
             id: "nav.editLocation",
             group: .navigation,
-            title: "编辑路径栏",
+            title: String(localized: "编辑路径栏"),
             displayKeys: "⌘L",
             specs: [
-                BindingSpec(binding: .init(key: "l", modifiers: .command), label: "编辑路径栏")
+                BindingSpec(binding: .init(key: "l", modifiers: .command), label: String(localized: "编辑路径栏"))
             ]
         ),
         Entry(
             id: "nav.connectToServer",
             group: .navigation,
-            title: "连接服务器",
+            title: String(localized: "连接服务器"),
             displayKeys: "⌘E",
             specs: [
-                BindingSpec(binding: .init(key: "e", modifiers: .command), label: "连接服务器")
+                BindingSpec(binding: .init(key: "e", modifiers: .command), label: String(localized: "连接服务器"))
             ]
         ),
         Entry(
             id: "nav.commonLocations",
             group: .navigation,
-            title: "主目录 / 桌面 / 文稿 / 下载 / 应用",
+            title: String(localized: "主目录 / 桌面 / 文稿 / 下载 / 应用"),
             displayKeys: "⇧⌘H / D / O / ⌥⌘L / ⇧⌘A",
             specs: [
-                BindingSpec(binding: .init(key: "h", modifiers: [.command, .shift]), label: "前往主目录"),
-                BindingSpec(binding: .init(key: "d", modifiers: [.command, .shift]), label: "前往桌面"),
-                BindingSpec(binding: .init(key: "o", modifiers: [.command, .shift]), label: "前往文稿"),
-                BindingSpec(binding: .init(key: "l", modifiers: [.command, .option]), label: "前往下载"),
-                BindingSpec(binding: .init(key: "a", modifiers: [.command, .shift]), label: "前往应用程序")
+                BindingSpec(binding: .init(key: "h", modifiers: [.command, .shift]), label: String(localized: "前往主目录")),
+                BindingSpec(binding: .init(key: "d", modifiers: [.command, .shift]), label: String(localized: "前往桌面")),
+                BindingSpec(binding: .init(key: "o", modifiers: [.command, .shift]), label: String(localized: "前往文稿")),
+                BindingSpec(binding: .init(key: "l", modifiers: [.command, .option]), label: String(localized: "前往下载")),
+                BindingSpec(binding: .init(key: "a", modifiers: [.command, .shift]), label: String(localized: "前往应用程序"))
             ]
         ),
         Entry(
             id: "nav.refresh",
             group: .navigation,
-            title: "刷新当前目录",
+            title: String(localized: "刷新当前目录"),
             displayKeys: "⌘R",
             specs: [
-                BindingSpec(binding: .init(key: "r", modifiers: .command), label: "刷新")
+                BindingSpec(binding: .init(key: "r", modifiers: .command), label: String(localized: "刷新"))
             ]
         ),
         Entry(
             id: "nav.hiddenFiles",
             group: .navigation,
-            title: "显示 / 隐藏隐藏文件",
+            title: String(localized: "显示 / 隐藏隐藏文件"),
             displayKeys: "⇧⌘.",
             specs: [
-                BindingSpec(binding: .init(key: ".", modifiers: [.command, .shift]), label: "显示/隐藏隐藏文件")
+                BindingSpec(binding: .init(key: ".", modifiers: [.command, .shift]), label: String(localized: "显示/隐藏隐藏文件"))
             ]
         ),
 
@@ -432,79 +432,79 @@ enum BuiltInShortcutCatalog {
         Entry(
             id: "ws.tabs",
             group: .workspace,
-            title: "新建 / 关闭标签页",
+            title: String(localized: "新建 / 关闭标签页"),
             displayKeys: "⌘T  /  ⌘W",
             specs: [
-                BindingSpec(binding: .init(key: "t", modifiers: .command), label: "新建标签页"),
-                BindingSpec(binding: .init(key: "w", modifiers: .command), label: "关闭当前标签页")
+                BindingSpec(binding: .init(key: "t", modifiers: .command), label: String(localized: "新建标签页")),
+                BindingSpec(binding: .init(key: "w", modifiers: .command), label: String(localized: "关闭当前标签页"))
             ]
         ),
         Entry(
             id: "ws.switchTabs",
             group: .workspace,
-            title: "切换上 / 下一个标签页",
+            title: String(localized: "切换上 / 下一个标签页"),
             displayKeys: "⇧⌘[  /  ⇧⌘]",
             specs: [
-                BindingSpec(binding: .init(key: "[", modifiers: [.command, .shift]), label: "上一个标签页"),
-                BindingSpec(binding: .init(key: "]", modifiers: [.command, .shift]), label: "下一个标签页")
+                BindingSpec(binding: .init(key: "[", modifiers: [.command, .shift]), label: String(localized: "上一个标签页")),
+                BindingSpec(binding: .init(key: "]", modifiers: [.command, .shift]), label: String(localized: "下一个标签页"))
             ]
         ),
         Entry(
             id: "ws.tabIndex",
             group: .workspace,
-            title: "直接切换到第 1~9 个标签页",
+            title: String(localized: "直接切换到第 1~9 个标签页"),
             displayKeys: "⌘1 ~ ⌘9",
             specs: (1...9).map { index in
                 BindingSpec(
                     binding: .init(key: "\(index)", modifiers: .command),
-                    label: "选择标签页 \(index)"
+                    label: String(localized: "选择标签页 \(index)")
                 )
             }
         ),
         Entry(
             id: "ws.saveWorkspace",
             group: .workspace,
-            title: "保存当前工作区",
+            title: String(localized: "保存当前工作区"),
             displayKeys: "⇧⌘S",
             specs: [
-                BindingSpec(binding: .init(key: "s", modifiers: [.command, .shift]), label: "保存当前工作区")
+                BindingSpec(binding: .init(key: "s", modifiers: [.command, .shift]), label: String(localized: "保存当前工作区"))
             ]
         ),
         Entry(
             id: "ws.dualPane",
             group: .workspace,
-            title: "开启 / 关闭双栏模式",
+            title: String(localized: "开启 / 关闭双栏模式"),
             displayKeys: "⌥⌘D",
             specs: [
-                BindingSpec(binding: .init(key: "d", modifiers: [.command, .option]), label: "切换双栏模式")
+                BindingSpec(binding: .init(key: "d", modifiers: [.command, .option]), label: String(localized: "切换双栏模式"))
             ]
         ),
         Entry(
             id: "ws.dualPaneFocus",
             group: .workspace,
-            title: "双栏间切换焦点",
+            title: String(localized: "双栏间切换焦点"),
             displayKeys: "Tab",
             specs: []
         ),
         Entry(
             id: "ws.viewModes",
             group: .workspace,
-            title: "图标 / 列表 / 分栏 / 画廊视图",
+            title: String(localized: "图标 / 列表 / 分栏 / 画廊视图"),
             displayKeys: "⌥⌘1 ~ ⌥⌘4",
             specs: [
-                BindingSpec(binding: .init(key: "1", modifiers: [.command, .option]), label: "图标视图"),
-                BindingSpec(binding: .init(key: "2", modifiers: [.command, .option]), label: "列表视图"),
-                BindingSpec(binding: .init(key: "3", modifiers: [.command, .option]), label: "分栏视图"),
-                BindingSpec(binding: .init(key: "4", modifiers: [.command, .option]), label: "画廊视图")
+                BindingSpec(binding: .init(key: "1", modifiers: [.command, .option]), label: String(localized: "图标视图")),
+                BindingSpec(binding: .init(key: "2", modifiers: [.command, .option]), label: String(localized: "列表视图")),
+                BindingSpec(binding: .init(key: "3", modifiers: [.command, .option]), label: String(localized: "分栏视图")),
+                BindingSpec(binding: .init(key: "4", modifiers: [.command, .option]), label: String(localized: "画廊视图"))
             ]
         ),
         Entry(
             id: "ws.search",
             group: .workspace,
-            title: "聚焦搜索",
+            title: String(localized: "聚焦搜索"),
             displayKeys: "⌘F",
             specs: [
-                BindingSpec(binding: .init(key: "f", modifiers: .command), label: "聚焦搜索")
+                BindingSpec(binding: .init(key: "f", modifiers: .command), label: String(localized: "聚焦搜索"))
             ]
         ),
 
@@ -512,105 +512,105 @@ enum BuiltInShortcutCatalog {
         Entry(
             id: "file.openAndNew",
             group: .file,
-            title: "打开 / 新建文件夹",
+            title: String(localized: "打开 / 新建文件夹"),
             displayKeys: "⌘O  /  ⇧⌘N",
             specs: [
-                BindingSpec(binding: .init(key: "o", modifiers: .command), label: "打开选中项"),
-                BindingSpec(binding: .init(key: "n", modifiers: [.command, .shift]), label: "新建文件夹")
+                BindingSpec(binding: .init(key: "o", modifiers: .command), label: String(localized: "打开选中项")),
+                BindingSpec(binding: .init(key: "n", modifiers: [.command, .shift]), label: String(localized: "新建文件夹"))
             ]
         ),
         Entry(
             id: "file.quickLook",
             group: .file,
-            title: "快速查看",
+            title: String(localized: "快速查看"),
             displayKeys: "Space",
             specs: []
         ),
         Entry(
             id: "file.inspector",
             group: .file,
-            title: "显示 / 隐藏简介检查器",
+            title: String(localized: "显示 / 隐藏简介检查器"),
             displayKeys: "⌘I",
             specs: [
-                BindingSpec(binding: .init(key: "i", modifiers: .command), label: "显示/隐藏简介")
+                BindingSpec(binding: .init(key: "i", modifiers: .command), label: String(localized: "显示/隐藏简介"))
             ]
         ),
         Entry(
             id: "file.clipboard",
             group: .file,
-            title: "拷贝 / 剪切 / 粘贴 / 全选",
+            title: String(localized: "拷贝 / 剪切 / 粘贴 / 全选"),
             displayKeys: "⌘C / ⌘X / ⌘V / ⌘A",
             specs: [
-                BindingSpec(binding: .init(key: "c", modifiers: .command), label: "拷贝"),
-                BindingSpec(binding: .init(key: "x", modifiers: .command), label: "剪切"),
-                BindingSpec(binding: .init(key: "v", modifiers: .command), label: "粘贴"),
-                BindingSpec(binding: .init(key: "a", modifiers: .command), label: "全选")
+                BindingSpec(binding: .init(key: "c", modifiers: .command), label: String(localized: "拷贝")),
+                BindingSpec(binding: .init(key: "x", modifiers: .command), label: String(localized: "剪切")),
+                BindingSpec(binding: .init(key: "v", modifiers: .command), label: String(localized: "粘贴")),
+                BindingSpec(binding: .init(key: "a", modifiers: .command), label: String(localized: "全选"))
             ]
         ),
         Entry(
             id: "file.moveHere",
             group: .file,
-            title: "将剪贴板项目移动到此处",
+            title: String(localized: "将剪贴板项目移动到此处"),
             displayKeys: "⌥⌘V",
             specs: [
-                BindingSpec(binding: .init(key: "v", modifiers: [.command, .option]), label: "将项目移动到此处")
+                BindingSpec(binding: .init(key: "v", modifiers: [.command, .option]), label: String(localized: "将项目移动到此处"))
             ]
         ),
         Entry(
             id: "file.copyPath",
             group: .file,
-            title: "拷贝路径",
+            title: String(localized: "拷贝路径"),
             displayKeys: "⌥⌘C",
             specs: [
-                BindingSpec(binding: .init(key: "c", modifiers: [.command, .option]), label: "拷贝路径")
+                BindingSpec(binding: .init(key: "c", modifiers: [.command, .option]), label: String(localized: "拷贝路径"))
             ]
         ),
         Entry(
             id: "file.delete",
             group: .file,
-            title: "移到废纸篓 / 立即删除",
+            title: String(localized: "移到废纸篓 / 立即删除"),
             displayKeys: "⌘⌫  /  ⌥⌘⌫",
             specs: [
-                BindingSpec(binding: .init(key: "delete", modifiers: .command), label: "移到废纸篓"),
-                BindingSpec(binding: .init(key: "delete", modifiers: [.command, .option]), label: "立即删除")
+                BindingSpec(binding: .init(key: "delete", modifiers: .command), label: String(localized: "移到废纸篓")),
+                BindingSpec(binding: .init(key: "delete", modifiers: [.command, .option]), label: String(localized: "立即删除"))
             ]
         ),
         Entry(
             id: "file.undo",
             group: .file,
-            title: "撤销文件操作",
+            title: String(localized: "撤销文件操作"),
             displayKeys: "⌘Z",
             specs: [
-                BindingSpec(binding: .init(key: "z", modifiers: .command), label: "撤销")
+                BindingSpec(binding: .init(key: "z", modifiers: .command), label: String(localized: "撤销"))
             ]
         )
     ]
 
     /// macOS 系统级或应用顶级保留快捷键。
     static let systemReservedSpecs: [BindingSpec] = [
-        BindingSpec(binding: .init(key: "q", modifiers: .command), label: "退出应用"),
-        BindingSpec(binding: .init(key: "h", modifiers: .command), label: "隐藏应用"),
-        BindingSpec(binding: .init(key: "h", modifiers: [.command, .option]), label: "隐藏其他应用"),
-        BindingSpec(binding: .init(key: "m", modifiers: .command), label: "最小化窗口"),
-        BindingSpec(binding: .init(key: ",", modifiers: .command), label: "打开偏好设置"),
-        BindingSpec(binding: .init(key: "n", modifiers: .command), label: "新建窗口"),
-        BindingSpec(binding: .init(key: "w", modifiers: .command), label: "关闭窗口/标签页"),
-        BindingSpec(binding: .init(key: "tab", modifiers: .command), label: "切换应用")
+        BindingSpec(binding: .init(key: "q", modifiers: .command), label: String(localized: "退出应用")),
+        BindingSpec(binding: .init(key: "h", modifiers: .command), label: String(localized: "隐藏应用")),
+        BindingSpec(binding: .init(key: "h", modifiers: [.command, .option]), label: String(localized: "隐藏其他应用")),
+        BindingSpec(binding: .init(key: "m", modifiers: .command), label: String(localized: "最小化窗口")),
+        BindingSpec(binding: .init(key: ",", modifiers: .command), label: String(localized: "打开偏好设置")),
+        BindingSpec(binding: .init(key: "n", modifiers: .command), label: String(localized: "新建窗口")),
+        BindingSpec(binding: .init(key: "w", modifiers: .command), label: String(localized: "关闭窗口/标签页")),
+        BindingSpec(binding: .init(key: "tab", modifiers: .command), label: String(localized: "切换应用"))
     ]
 
     static func entries(in group: Group) -> [Entry] {
         entries.filter { $0.group == group }
     }
 
-    /// 校验候选快捷键是否与内置或系统快捷键冲突；若冲突返回可读的中文提示。
+    /// 校验候选快捷键是否与内置或系统快捷键冲突；若冲突返回本地化的提示文案。
     static func conflictMessage(for candidate: KeyboardShortcutBinding) -> String? {
         for entry in entries {
             if let hit = entry.specs.first(where: { $0.binding == candidate }) {
-                return "与「\(hit.label)」(\(candidate.displayString)) 冲突，请换一个组合键"
+                return String(localized: "与「\(hit.label)」(\(candidate.displayString)) 冲突，请换一个组合键")
             }
         }
         if let reserved = systemReservedSpecs.first(where: { $0.binding == candidate }) {
-            return "与系统快捷键「\(reserved.label)」(\(candidate.displayString)) 冲突，请换一个组合键"
+            return String(localized: "与系统快捷键「\(reserved.label)」(\(candidate.displayString)) 冲突，请换一个组合键")
         }
         return nil
     }

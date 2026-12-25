@@ -73,7 +73,7 @@ struct GoToFolderSheet: View {
         }
     }
 
-    private func suggestionSection(title: String, items: [String], trailingSlashOnFill: Bool) -> some View {
+    private func suggestionSection(title: LocalizedStringKey, items: [String], trailingSlashOnFill: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.caption.weight(.medium))
@@ -121,7 +121,8 @@ struct GoToFolderSheet: View {
 
     private func submitPath(_ raw: String) {
         guard let resolved = PathInputResolver.resolve(raw, relativeTo: currentDirectory) else {
-            errorMessage = "找不到文件夹：“\(raw.trimmingCharacters(in: .whitespacesAndNewlines))”。"
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            errorMessage = String(localized: "找不到文件夹：“\(trimmed)”。")
             return
         }
         let target = (resolved.isDirectory && !resolved.isPackage)

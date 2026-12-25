@@ -1,10 +1,12 @@
 import AppKit
+import Observation
 import SwiftUI
 
-private enum SettingsSection: String, CaseIterable, Identifiable {
+enum SettingsSection: String, CaseIterable, Identifiable {
     case general
     case appearance
     case sidebar
+    case statusBar
     case actions
     case shortcutsAndAbout
 
@@ -12,11 +14,12 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .general: "通用"
-        case .appearance: "外观与浏览"
-        case .sidebar: "边栏"
-        case .actions: "操作与菜单"
-        case .shortcutsAndAbout: "快捷键与关于"
+        case .general: String(localized: "通用")
+        case .appearance: String(localized: "外观与浏览")
+        case .sidebar: String(localized: "边栏")
+        case .statusBar: String(localized: "状态栏")
+        case .actions: String(localized: "操作与菜单")
+        case .shortcutsAndAbout: String(localized: "快捷键与关于")
         }
     }
 
@@ -25,18 +28,30 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: "gearshape"
         case .appearance: "macwindow"
         case .sidebar: "sidebar.left"
+        case .statusBar: "menubar.rectangle"
         case .actions: "contextualmenu.and.cursorarrow"
         case .shortcutsAndAbout: "command"
         }
     }
 }
 
+@MainActor
+@Observable
+final class SettingsRouter {
+    static let shared = SettingsRouter()
+
+    var selectedSection: SettingsSection = .general
+
+    private init() {}
+}
+
 struct SettingsView: View {
-    @State private var selectedSection: SettingsSection = .general
+    @State private var router = SettingsRouter.shared
+    @State private var settingsWindowRef = WeakWindowRef()
 
     var body: some View {
         HStack(spacing: 0) {
-            List(SettingsSection.allCases, selection: $selectedSection) { section in
+            List(SettingsSection.allCases, selection: $router.selectedSection) { section in
                 Label(section.title, systemImage: section.symbolName)
                     .tag(section)
                     .padding(.vertical, 2)
@@ -47,13 +62,15 @@ struct SettingsView: View {
             Divider()
 
             Group {
-                switch selectedSection {
+                switch router.selectedSection {
                 case .general:
                     GeneralSettingsPane()
                 case .appearance:
                     AppearanceSettingsPane()
                 case .sidebar:
                     SidebarSettingsPane()
+                case .statusBar:
+                    StatusBarSettingsPane()
                 case .actions:
                     ActionsAndMenuSettingsPane()
                 case .shortcutsAndAbout:
@@ -63,6 +80,16 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 640, minHeight: 480)
+        .background(WindowReader { newWindow in
+            guard let newWindow else { return }
+            settingsWindowRef.window = newWindow
+            AppWindows.shared.registerSettingsWindow(newWindow)
+        })
+        .onAppear {
+            if let window = settingsWindowRef.window {
+                AppWindows.shared.registerSettingsWindow(window)
+            }
+        }
     }
 }
 
@@ -87,13 +114,13 @@ private struct GeneralSettingsPane: View {
                             statusBadge(granted: hasFullDiskAccess)
                         }
                         Text(hasFullDiskAccess
-                             ? "已授权，可正常浏览受保护目录与外接卷。"
-                             : "未授权，部分受保护的系统与隐私目录无法读取。")
+                             ? String(localized: "已授权，可正常浏览受保护目录与外接卷。")
+                             : String(localized: "未授权，部分受保护的系统与隐私目录无法读取。"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(hasFullDiskAccess ? "系统设置…" : "前往授权…") {
+                    Button(hasFullDiskAccess ? String(localized: "系统设置…") : String(localized: "前往授权…")) {
                         FullDiskAccess.openSystemSettings()
                     }
                     .controlSize(.small)
@@ -111,6 +138,27 @@ private struct GeneralSettingsPane: View {
                 }
             }
 
+            Section("语言与地区") {
+                Picker("语言", selection: $settings.appLanguage) {
+                    ForEach(AppLanguage.allCases) { language in
+                        Text(language.title).tag(language)
+                    }
+                }
+
+                if settings.requiresRelaunchForLanguageChange {
+                    HStack(spacing: 10) {
+                        Text("更改语言需重新启动应用后生效。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("重新启动") {
+                            relaunchApplication()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
+
             Section("启动与标签页") {
                 Toggle("启动时恢复上次浏览的位置", isOn: $settings.restoreLastLocation)
 
@@ -123,7 +171,7 @@ private struct GeneralSettingsPane: View {
                 if settings.newTabLocation == .custom {
                     HStack {
                         Text(settings.newTabCustomPath.isEmpty
-                             ? "未选择文件夹"
+                             ? String(localized: "未选择文件夹")
                              : (settings.newTabCustomPath as NSString).abbreviatingWithTildeInPath)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -165,7 +213,7 @@ private struct GeneralSettingsPane: View {
         HStack(spacing: 4) {
             Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                 .font(.caption2)
-            Text(granted ? "已授权" : "未授权")
+            Text(granted ? String(localized: "已授权") : String(localized: "未授权"))
                 .font(.caption2.weight(.medium))
         }
         .foregroundStyle(granted ? Color.green : Color.orange)
@@ -179,9 +227,9 @@ private struct GeneralSettingsPane: View {
 
     private var revealHint: String {
         if let currentViewerName, !revealEnabled {
-            return "当前由 \(currentViewerName) 接管；不影响访达本身，已运行应用需重启后生效。"
+            return String(localized: "当前由 \(currentViewerName) 接管；不影响访达本身，已运行应用需重启后生效。")
         }
-        return "不影响访达本身的正常使用；已运行的其他应用需重启后生效。"
+        return String(localized: "不影响访达本身的正常使用；已运行的其他应用需重启后生效。")
     }
 
     private var defaultTerminalBinding: Binding<String> {
@@ -209,9 +257,23 @@ private struct GeneralSettingsPane: View {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
-        panel.prompt = "选择"
+        panel.prompt = String(localized: "settings.chooseFolder.prompt", defaultValue: "选择")
         if panel.runModal() == .OK, let url = panel.url {
             settings.newTabCustomPath = url.path
+        }
+    }
+
+    private func relaunchApplication() {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(
+            at: Bundle.main.bundleURL,
+            configuration: configuration
+        ) { _, error in
+            guard error == nil else { return }
+            DispatchQueue.main.async {
+                NSApp.terminate(nil)
+            }
         }
     }
 }
@@ -352,7 +414,7 @@ private struct SidebarSettingsPane: View {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.prompt = "添加到收藏"
+        panel.prompt = String(localized: "添加到收藏")
         guard panel.runModal() == .OK else { return }
         for url in panel.urls {
             settings.addFavorite(url)
@@ -360,7 +422,92 @@ private struct SidebarSettingsPane: View {
     }
 }
 
-// MARK: - 4. 操作与菜单
+// MARK: - 4. 状态栏
+
+private struct StatusBarSettingsPane: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        @Bindable var settings = settings
+
+        Form {
+            Section("菜单栏") {
+                Toggle("在菜单栏显示图标", isOn: $settings.showStatusBarIcon)
+                Text("关闭后会立即移除顶部菜单栏图标并停止监控文件夹；重新开启后立即恢复。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("监控文件夹") {
+                if settings.statusBarMonitoredPaths.isEmpty {
+                    Text("当前未监控任何文件夹。点击「添加文件夹…」开始监控，或点「恢复默认」恢复下载与文稿。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(settings.statusBarMonitoredPaths, id: \.self) { path in
+                        let url = URL(fileURLWithPath: path, isDirectory: true)
+                        HStack(spacing: 10) {
+                            Image(nsImage: IconProvider.icon(for: url))
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 18, height: 18)
+
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(FileManager.default.displayName(atPath: path))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Text((path as NSString).abbreviatingWithTildeInPath)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+
+                            Spacer()
+
+                            Button {
+                                settings.removeStatusBarMonitoredPath(path)
+                            } label: {
+                                Image(systemName: "minus.circle")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("移出监控列表")
+                        }
+                    }
+                }
+
+                HStack {
+                    Button("添加文件夹…") {
+                        addMonitoredFolder()
+                    }
+                    .controlSize(.small)
+
+                    Spacer()
+
+                    Button("恢复默认") {
+                        settings.resetStatusBarMonitoredPaths()
+                    }
+                    .controlSize(.small)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func addMonitoredFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.canCreateDirectories = false
+        panel.prompt = String(localized: "添加")
+        guard panel.runModal() == .OK else { return }
+        settings.addStatusBarMonitoredPaths(panel.urls)
+    }
+}
+
+// MARK: - 5. 操作与菜单
 
 private struct ActionsAndMenuSettingsPane: View {
     @Environment(AppSettings.self) private var settings
@@ -459,7 +606,9 @@ private struct ActionsAndMenuSettingsPane: View {
 
                         Spacer()
 
-                        Toggle("", isOn: $item.isEnabled)
+                        Toggle(isOn: $item.isEnabled) {
+                            EmptyView()
+                        }
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .controlSize(.small)
@@ -496,7 +645,7 @@ private struct ShortcutsAndAboutPane: View {
     private var appVersion: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
-        return "版本 \(short) (\(build))"
+        return String(localized: "版本 \(short) (\(build))")
     }
 
     var body: some View {

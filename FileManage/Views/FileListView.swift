@@ -13,7 +13,6 @@ struct FileListView: View {
     @State private var dateWidth: CGFloat = 140
     @State private var sizeWidth: CGFloat = 84
     @State private var kindWidth: CGFloat = 110
-    @State private var listWidth: CGFloat = 0
 
     private var settings: AppSettings { app.settings }
 
@@ -31,86 +30,98 @@ struct FileListView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            content
-        }
-        .background(
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { listWidth = geo.size.width }
-                    .onChange(of: geo.size.width) { _, width in listWidth = width }
+        GeometryReader { geo in
+            let layout = FileListColumnLayout.compute(
+                availableWidth: geo.size.width,
+                preferredDateWidth: dateWidth,
+                preferredSizeWidth: sizeWidth,
+                preferredKindWidth: kindWidth,
+                horizontalInset: horizontalInset,
+                handleWidth: columnHandleWidth
+            )
+
+            VStack(spacing: 0) {
+                header(layout: layout)
+                Divider()
+                content(layout: layout)
             }
-        )
-        .background(Color(nsColor: .controlBackgroundColor))
+            .frame(width: geo.size.width, height: geo.size.height)
+            .background(Color(nsColor: .controlBackgroundColor))
+            .clipped()
+        }
     }
 
     // MARK: - Header
 
     private let columnHandleWidth: CGFloat = 7
     private let horizontalInset: CGFloat = 10
-    private let minNameWidth: CGFloat = 140
-    private let minColumnWidth: CGFloat = 64
+    private let minColumnWidth: CGFloat = FileListColumnLayout.minColumnWidth
+    private let minDateWidth: CGFloat = FileListColumnLayout.minDateWidth
 
-    private var header: some View {
+    private func header(layout: FileListColumnLayout) -> some View {
         HStack(spacing: 0) {
             sortHeader(.name, title: "名称", alignment: .leading)
-                .frame(minWidth: 60, maxWidth: .infinity, alignment: .leading)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
-            ColumnResizeHandle { startState, dx in
-                // 拖动「名称 | 修改日期」分割线：右拖增大名称列、缩小修改日期列，其余列不动。
-                let maxDate = max(minColumnWidth, availableFixedBudget - startState.size - startState.kind)
-                dateWidth = clamp(startState.date - dx, min: minColumnWidth, max: maxDate)
-            } snapshot: {
-                (date: dateWidth, size: sizeWidth, kind: kindWidth)
+            if layout.showsDate {
+                ColumnResizeHandle { startState, dx in
+                    // 拖动「名称 | 修改日期」分割线：右拖增大名称列、缩小修改日期列，其余列不动。
+                    let otherFixed = (layout.showsSize ? startState.size : 0) + (layout.showsKind ? startState.kind : 0)
+                    let maxDate = max(minDateWidth, layout.availableFixedBudget - otherFixed)
+                    dateWidth = clamp(startState.date - dx, min: minDateWidth, max: maxDate)
+                } snapshot: {
+                    (date: layout.dateWidth, size: layout.sizeWidth, kind: layout.kindWidth)
+                }
+                sortHeader(.modificationDate, title: "修改日期", alignment: .leading)
+                    .frame(width: layout.dateWidth, alignment: .leading)
             }
-            sortHeader(.modificationDate, title: "修改日期", alignment: .leading)
-                .frame(width: dateWidth, alignment: .leading)
 
-            ColumnResizeHandle { startState, dx in
-                // 拖动「修改日期 | 大小」分割线：右拖增大修改日期列、等量缩小大小列，名称与种类列不动。
-                let minDelta = minColumnWidth - startState.date
-                let maxDelta = startState.size - minColumnWidth
-                let clamped = clamp(dx, min: min(minDelta, maxDelta), max: max(minDelta, maxDelta))
-                dateWidth = startState.date + clamped
-                sizeWidth = startState.size - clamped
-            } snapshot: {
-                (date: dateWidth, size: sizeWidth, kind: kindWidth)
+            if layout.showsSize {
+                ColumnResizeHandle { startState, dx in
+                    if layout.showsDate {
+                        // 拖动「修改日期 | 大小」分割线：右拖增大修改日期列、等量缩小大小列。
+                        let minDelta = minDateWidth - startState.date
+                        let maxDelta = startState.size - minColumnWidth
+                        let clamped = clamp(dx, min: min(minDelta, maxDelta), max: max(minDelta, maxDelta))
+                        dateWidth = startState.date + clamped
+                        sizeWidth = startState.size - clamped
+                    } else {
+                        // 仅显示「名称 | 大小」时：右拖增大名称列、缩小大小列。
+                        let maxSize = max(minColumnWidth, layout.availableFixedBudget)
+                        sizeWidth = clamp(startState.size - dx, min: minColumnWidth, max: maxSize)
+                    }
+                } snapshot: {
+                    (date: layout.dateWidth, size: layout.sizeWidth, kind: layout.kindWidth)
+                }
+                sortHeader(.size, title: "大小", alignment: .trailing)
+                    .frame(width: layout.sizeWidth, alignment: .trailing)
             }
-            sortHeader(.size, title: "大小", alignment: .trailing)
-                .frame(width: sizeWidth, alignment: .trailing)
 
-            ColumnResizeHandle { startState, dx in
-                // 拖动「大小 | 种类」分割线：右拖增大大小列、等量缩小种类列，名称与修改日期列不动。
-                let minDelta = minColumnWidth - startState.size
-                let maxDelta = startState.kind - minColumnWidth
-                let clamped = clamp(dx, min: min(minDelta, maxDelta), max: max(minDelta, maxDelta))
-                sizeWidth = startState.size + clamped
-                kindWidth = startState.kind - clamped
-            } snapshot: {
-                (date: dateWidth, size: sizeWidth, kind: kindWidth)
+            if layout.showsKind {
+                ColumnResizeHandle { startState, dx in
+                    // 拖动「大小 | 种类」分割线：右拖增大大小列、等量缩小种类列。
+                    let minDelta = minColumnWidth - startState.size
+                    let maxDelta = startState.kind - minColumnWidth
+                    let clamped = clamp(dx, min: min(minDelta, maxDelta), max: max(minDelta, maxDelta))
+                    sizeWidth = startState.size + clamped
+                    kindWidth = startState.kind - clamped
+                } snapshot: {
+                    (date: layout.dateWidth, size: layout.sizeWidth, kind: layout.kindWidth)
+                }
+                sortHeader(.kind, title: "种类", alignment: .leading)
+                    .frame(width: layout.kindWidth, alignment: .leading)
             }
-            sortHeader(.kind, title: "种类", alignment: .leading)
-                .frame(width: kindWidth, alignment: .leading)
         }
         .padding(.horizontal, horizontalInset)
         .frame(height: 26)
         .background(.bar)
     }
 
-    /// 右侧三列固定宽度总上限，确保「名称」列始终保留最小宽度，绝不撑大窗口。
-    private var availableFixedBudget: CGFloat {
-        let total = listWidth > 0 ? listWidth : 600
-        let chrome = horizontalInset * 2 + columnHandleWidth * 3 + minNameWidth
-        return max(minColumnWidth * 3, total - chrome)
-    }
-
     private func clamp(_ value: CGFloat, min lower: CGFloat, max upper: CGFloat) -> CGFloat {
         Swift.min(Swift.max(value, lower), upper)
     }
 
-    private func sortHeader(_ key: FileSortKey, title: String, alignment: Alignment) -> some View {
+    private func sortHeader(_ key: FileSortKey, title: LocalizedStringKey, alignment: Alignment) -> some View {
         Button {
             if browser.sortDescriptor.key == key {
                 browser.toggleSortDirection()
@@ -142,7 +153,7 @@ struct FileListView: View {
     // MARK: - Content
 
     @ViewBuilder
-    private var content: some View {
+    private func content(layout: FileListColumnLayout) -> some View {
         if let column = browser.activeColumn, column.isLoading && column.entries.isEmpty {
             VStack(spacing: 8) {
                 ProgressView()
@@ -207,12 +218,10 @@ struct FileListView: View {
                 focusRequest: browser.focusRequest,
                 renamingPath: renamingPath,
                 cutURLs: app.clipboard.cutURLs,
-                layout: FileListColumnLayout(
+                layout: FileListTableLayout(
                     horizontalInset: horizontalInset,
                     columnHandleWidth: columnHandleWidth,
-                    dateWidth: dateWidth,
-                    sizeWidth: sizeWidth,
-                    kindWidth: kindWidth
+                    columns: layout
                 ),
                 appearance: FileListAppearance(
                     iconSize: settings.iconSize,
@@ -223,6 +232,7 @@ struct FileListView: View {
             )
         }
     }
+
 
     // MARK: - Menus
 
@@ -242,12 +252,10 @@ private struct FileListDataFingerprint: Equatable {
     let showHiddenFiles: Bool
 }
 
-private struct FileListColumnLayout: Equatable {
+private struct FileListTableLayout: Equatable {
     let horizontalInset: CGFloat
     let columnHandleWidth: CGFloat
-    let dateWidth: CGFloat
-    let sizeWidth: CGFloat
-    let kindWidth: CGFloat
+    let columns: FileListColumnLayout
 }
 
 private struct FileListAppearance: Equatable {
@@ -274,7 +282,7 @@ private struct FileListTableView: NSViewRepresentable {
     let focusRequest: UUID?
     let renamingPath: String?
     let cutURLs: [URL]
-    let layout: FileListColumnLayout
+    let layout: FileListTableLayout
     let appearance: FileListAppearance
 
     func makeCoordinator() -> Coordinator {
@@ -356,7 +364,7 @@ private struct FileListTableView: NSViewRepresentable {
         var rows: [BrowserModel.VisibleRow] = []
         private var rowIndexByPath: [String: Int] = [:]
         private var lastDataFingerprint: FileListDataFingerprint?
-        private var lastLayout: FileListColumnLayout?
+        private var lastLayout: FileListTableLayout?
         private var lastAppearance: FileListAppearance?
         private var lastAppliedSelectionPaths: Set<String> = []
         private var pendingSelectionPaths: Set<String>?
@@ -366,12 +374,15 @@ private struct FileListTableView: NSViewRepresentable {
         private var isSyncingSelection = false
         private let typeAhead = TypeAheadController()
 
-        private var layout = FileListColumnLayout(
+        private var layout = FileListTableLayout(
             horizontalInset: 10,
             columnHandleWidth: 7,
-            dateWidth: 140,
-            sizeWidth: 84,
-            kindWidth: 110
+            columns: FileListColumnLayout.compute(
+                availableWidth: 800,
+                preferredDateWidth: 140,
+                preferredSizeWidth: 84,
+                preferredKindWidth: 110
+            )
         )
         private var appearance = FileListAppearance(
             iconSize: .small,
@@ -404,7 +415,8 @@ private struct FileListTableView: NSViewRepresentable {
 
             let dataChanged = lastDataFingerprint != view.dataFingerprint
             let layoutChanged = lastLayout != view.layout
-            let appearanceChanged = lastAppearance != view.appearance
+            let compactDateChanged = lastLayout?.columns.usesCompactDate != view.layout.columns.usesCompactDate
+            let appearanceChanged = lastAppearance != view.appearance || compactDateChanged
             let renamingChanged = lastRenamingPath != view.renamingPath
             let newCutPaths = view.cutURLs.isEmpty ? Set<String>() : Set(view.cutURLs.map(\.canonicalFilePath))
             let cutChanged = lastCutPaths != newCutPaths
@@ -888,11 +900,12 @@ private struct FileListTableView: NSViewRepresentable {
             let settings = app.settings
 
             if let tab, tab.isDualPane, let pane {
-                let targetLabel = pane == .left ? "右栏" : "左栏"
-                menu.addItem(makeMenuItem("复制到\(targetLabel)") { [weak self] in
+                let copyTitle = pane == .left ? String(localized: "复制到右栏") : String(localized: "复制到左栏")
+                let moveTitle = pane == .left ? String(localized: "移动到右栏") : String(localized: "移动到左栏")
+                menu.addItem(makeMenuItem(copyTitle) { [weak self] in
                     self?.transferToOtherPane(targets: resolvedTargets, from: pane, move: false)
                 })
-                menu.addItem(makeMenuItem("移动到\(targetLabel)") { [weak self] in
+                menu.addItem(makeMenuItem(moveTitle) { [weak self] in
                     self?.transferToOtherPane(targets: resolvedTargets, from: pane, move: true)
                 })
                 menu.addItem(.separator())
@@ -904,6 +917,12 @@ private struct FileListTableView: NSViewRepresentable {
                     return entry.isBrowsableDirectory && settings.openCommands.contains(where: \.isRunnable)
                 case .addToFavorites:
                     return entry.isBrowsableDirectory
+                case .copy, .cut:
+                    return !resolvedTargets.isEmpty
+                case .newFolderWithSelection, .finderTags, .share, .airDrop:
+                    return resolvedTargets.contains { $0.url.isFileURL }
+                case .quickActions:
+                    return !QuickActionService.availableCategories(for: resolvedTargets).isEmpty
                 case .unzip:
                     return resolvedTargets.count == 1 && ArchiveExtractor.canExtract(entry.url)
                 default:
@@ -911,17 +930,15 @@ private struct FileListTableView: NSViewRepresentable {
                 }
             }
 
-            let firstDestructiveIndex = items.firstIndex {
-                $0.id == .moveToTrash || $0.id == .deleteImmediately
-            }
+            let visibleIDs = items.map(\.id)
 
             for (index, item) in items.enumerated() {
-                if index > 0 && index == firstDestructiveIndex {
+                if ContextMenuItemID.needsDivider(before: index, in: visibleIDs) {
                     menu.addItem(.separator())
                 }
                 switch item.id {
                 case .open:
-                    menu.addItem(makeMenuItem("打开") {
+                    menu.addItem(makeMenuItem(String(localized: "打开")) {
                         app.actions.open(resolvedTargets, in: browser)
                     })
                 case .openWith:
@@ -934,15 +951,15 @@ private struct FileListTableView: NSViewRepresentable {
                         })
                     }
                     if applications.isEmpty {
-                        let empty = NSMenuItem(title: "没有可用的应用", action: nil, keyEquivalent: "")
+                        let empty = NSMenuItem(title: String(localized: "没有可用的应用"), action: nil, keyEquivalent: "")
                         empty.isEnabled = false
                         sub.addItem(empty)
                     }
                     sub.addItem(.separator())
-                    sub.addItem(makeMenuItem("其他…") { [weak self] in
+                    sub.addItem(makeMenuItem(String(localized: "其他…")) { [weak self] in
                         self?.chooseApplication(for: entry, app: app)
                     })
-                    let parent = NSMenuItem(title: "打开方式", action: nil, keyEquivalent: "")
+                    let parent = NSMenuItem(title: String(localized: "打开方式"), action: nil, keyEquivalent: "")
                     parent.submenu = sub
                     menu.addItem(parent)
                 case .openWithCommand:
@@ -953,40 +970,124 @@ private struct FileListTableView: NSViewRepresentable {
                             app.actions.runOpenCommand(command.command, in: entry.url)
                         })
                     }
-                    let parent = NSMenuItem(title: "用命令打开", action: nil, keyEquivalent: "")
+                    let parent = NSMenuItem(title: String(localized: "用命令打开"), action: nil, keyEquivalent: "")
                     parent.submenu = sub
                     menu.addItem(parent)
                 case .addToFavorites:
                     if settings.isFavorite(entry.url) {
-                        menu.addItem(makeMenuItem("从收藏中移除") { settings.removeFavorite(entry.url) })
+                        menu.addItem(makeMenuItem(String(localized: "从收藏中移除")) { settings.removeFavorite(entry.url) })
                     } else {
-                        menu.addItem(makeMenuItem("添加到收藏") { settings.addFavorite(entry.url) })
+                        menu.addItem(makeMenuItem(String(localized: "添加到收藏")) { settings.addFavorite(entry.url) })
                     }
                 case .quickLook:
-                    menu.addItem(makeMenuItem("快速查看") { app.actions.preview(entry) })
+                    menu.addItem(makeMenuItem(String(localized: "快速查看")) { app.actions.preview(entry) })
                 case .revealInFinder:
-                    menu.addItem(makeMenuItem("在访达中显示") { app.actions.revealInFinder(entry) })
+                    menu.addItem(makeMenuItem(String(localized: "在访达中显示")) { app.actions.revealInFinder(entry) })
                 case .getInfo:
-                    menu.addItem(makeMenuItem("显示简介") { app.openInspector(for: entry, in: browser) })
+                    menu.addItem(makeMenuItem(String(localized: "显示简介")) { app.openInspector(for: entry, in: browser) })
+                case .copy:
+                    let title = resolvedTargets.count > 1 ? String(localized: "拷贝（\(resolvedTargets.count) 项）") : String(localized: "拷贝")
+                    menu.addItem(makeMenuItem(title) {
+                        app.actions.copyItems(resolvedTargets.map(\.url))
+                    })
+                case .cut:
+                    let title = resolvedTargets.count > 1 ? String(localized: "剪切（\(resolvedTargets.count) 项）") : String(localized: "剪切")
+                    menu.addItem(makeMenuItem(title) {
+                        app.actions.cutItems(resolvedTargets.map(\.url))
+                    })
                 case .rename:
-                    menu.addItem(makeMenuItem("重新命名") { app.beginRenaming(entry, in: browser) })
+                    menu.addItem(makeMenuItem(String(localized: "重新命名")) { app.beginRenaming(entry, in: browser) })
                 case .duplicate:
-                    menu.addItem(makeMenuItem("复制副本") { app.actions.duplicate(resolvedTargets, in: browser) })
+                    menu.addItem(makeMenuItem(String(localized: "复制副本")) { app.actions.duplicate(resolvedTargets, in: browser) })
+                case .newFolderWithSelection:
+                    let title = resolvedTargets.count > 1 ? String(localized: "用所选项目新建文件夹（\(resolvedTargets.count) 项）") : String(localized: "用所选项目新建文件夹")
+                    menu.addItem(makeMenuItem(title) {
+                        app.createFolderWithSelection(resolvedTargets, anchorEntry: entry, targetBrowser: browser)
+                    })
                 case .copyPath:
-                    let title = resolvedTargets.count > 1 ? "拷贝路径（\(resolvedTargets.count) 项）" : "拷贝路径"
+                    let title = resolvedTargets.count > 1 ? String(localized: "拷贝路径（\(resolvedTargets.count) 项）") : String(localized: "拷贝路径")
                     menu.addItem(makeMenuItem(title) { app.actions.copyPaths(resolvedTargets) })
+                case .finderTags:
+                    let fileTargets = resolvedTargets.filter { $0.url.isFileURL }
+                    let sub = NSMenu()
+                    for option in FinderTagOption.standardTags {
+                        let allHaveTag = !fileTargets.isEmpty && fileTargets.allSatisfy { $0.tagNames.contains(option.name) }
+                        let tagItem = makeMenuItem(option.name) {
+                            app.actions.setFinderTag(option.name, enabled: !allHaveTag, for: fileTargets, in: browser)
+                        }
+                        tagItem.state = allHaveTag ? .on : .off
+                        tagItem.image = option.dotImage
+                        sub.addItem(tagItem)
+                    }
+                    if fileTargets.contains(where: { !$0.tagNames.isEmpty }) {
+                        sub.addItem(.separator())
+                        sub.addItem(makeMenuItem(String(localized: "清除所有标签")) {
+                            app.actions.clearFinderTags(for: fileTargets, in: browser)
+                        })
+                    }
+                    let title = fileTargets.count > 1 ? String(localized: "标签（\(fileTargets.count) 项）") : String(localized: "标签")
+                    let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                    parent.submenu = sub
+                    menu.addItem(parent)
+                case .quickActions:
+                    let categories = QuickActionService.availableCategories(for: resolvedTargets)
+                    if categories.contains(.image) {
+                        let sub = NSMenu()
+                        sub.addItem(makeMenuItem(String(localized: "向左旋转")) {
+                            app.actions.rotateImages(resolvedTargets, clockwise: false, in: browser)
+                        })
+                        sub.addItem(makeMenuItem(String(localized: "向右旋转")) {
+                            app.actions.rotateImages(resolvedTargets, clockwise: true, in: browser)
+                        })
+                        if !ImageExportFormat.supportedFormats.isEmpty {
+                            let convertSub = NSMenu()
+                            for format in ImageExportFormat.supportedFormats {
+                                convertSub.addItem(makeMenuItem(String(localized: "转换为 \(format.displayName)")) {
+                                    app.actions.convertImages(resolvedTargets, to: format, in: browser)
+                                })
+                            }
+                            let convertItem = NSMenuItem(title: String(localized: "转换格式"), action: nil, keyEquivalent: "")
+                            convertItem.submenu = convertSub
+                            sub.addItem(convertItem)
+                        }
+                        sub.addItem(makeMenuItem(String(localized: "清除元数据（EXIF/位置）")) {
+                            app.actions.stripImageMetadata(resolvedTargets, in: browser)
+                        })
+                        if resolvedTargets.count == 1, let single = resolvedTargets.first {
+                            sub.addItem(.separator())
+                            sub.addItem(makeMenuItem(String(localized: "设为桌面壁纸")) {
+                                app.actions.setDesktopWallpaper(single, preferredWindow: AppWindows.shared.window(for: app))
+                            })
+                        }
+                        let title = resolvedTargets.count > 1 ? String(localized: "快捷操作（\(resolvedTargets.count) 项）") : String(localized: "快捷操作")
+                        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                        parent.submenu = sub
+                        menu.addItem(parent)
+                    }
                 case .showInTerminal:
-                    menu.addItem(makeMenuItem("在终端中打开") { app.actions.openInTerminal(entry) })
+                    menu.addItem(makeMenuItem(String(localized: "在终端中打开")) { app.actions.openInTerminal(entry) })
                 case .compress:
-                    menu.addItem(makeMenuItem("压缩") { app.actions.compress(resolvedTargets.map(\.url), in: browser) })
+                    menu.addItem(makeMenuItem(String(localized: "压缩")) { app.actions.compress(resolvedTargets.map(\.url), in: browser) })
                 case .unzip:
-                    menu.addItem(makeMenuItem("浏览压缩包内容…") { app.browsingArchiveEntry = entry })
-                    menu.addItem(makeMenuItem("解压缩") { app.actions.extractArchive(entry, in: browser) })
+                    menu.addItem(makeMenuItem(String(localized: "浏览压缩包内容…")) { app.browsingArchiveEntry = entry })
+                    menu.addItem(makeMenuItem(String(localized: "解压缩")) { app.actions.extractArchive(entry, in: browser) })
+                case .share:
+                    let title = resolvedTargets.count > 1 ? String(localized: "共享（\(resolvedTargets.count) 项）…") : String(localized: "共享…")
+                    menu.addItem(makeMenuItem(title) {
+                        app.actions.share(resolvedTargets, preferredWindow: AppWindows.shared.window(for: app))
+                    })
+                case .airDrop:
+                    let title = resolvedTargets.count > 1 ? String(localized: "隔空投送（\(resolvedTargets.count) 项）") : String(localized: "隔空投送")
+                    let airDropItem = makeMenuItem(title) {
+                        app.actions.sendViaAirDrop(resolvedTargets, preferredWindow: AppWindows.shared.window(for: app))
+                    }
+                    airDropItem.isEnabled = app.actions.canAirDrop(resolvedTargets)
+                    menu.addItem(airDropItem)
                 case .moveToTrash:
-                    let title = resolvedTargets.count > 1 ? "移到废纸篓（\(resolvedTargets.count) 项）" : "移到废纸篓"
+                    let title = resolvedTargets.count > 1 ? String(localized: "移到废纸篓（\(resolvedTargets.count) 项）") : String(localized: "移到废纸篓")
                     menu.addItem(makeMenuItem(title) { app.actions.moveToTrash(resolvedTargets, in: browser) })
                 case .deleteImmediately:
-                    let title = resolvedTargets.count > 1 ? "立即删除（\(resolvedTargets.count) 项）…" : "立即删除…"
+                    let title = resolvedTargets.count > 1 ? String(localized: "立即删除（\(resolvedTargets.count) 项）…") : String(localized: "立即删除…")
                     menu.addItem(makeMenuItem(title) { app.requestPermanentDelete(resolvedTargets, in: browser) })
                 }
             }
@@ -997,7 +1098,7 @@ private struct FileListTableView: NSViewRepresentable {
             let menu = NSMenu()
             let currentDir = directory
 
-            menu.addItem(makeMenuItem("新建文件夹") {
+            menu.addItem(makeMenuItem(String(localized: "新建文件夹")) {
                 app.actions.createFolder(in: currentDir, in: browser)
             })
 
@@ -1007,30 +1108,30 @@ private struct FileListTableView: NSViewRepresentable {
                     app.createFile(template: template, in: currentDir, targetBrowser: browser)
                 })
             }
-            let newFileItem = NSMenuItem(title: "新建文件", action: nil, keyEquivalent: "")
+            let newFileItem = NSMenuItem(title: String(localized: "新建文件"), action: nil, keyEquivalent: "")
             newFileItem.submenu = newFileSub
             menu.addItem(newFileItem)
 
             if app.clipboard.hasCopiedFiles {
                 menu.addItem(.separator())
-                menu.addItem(makeMenuItem("粘贴") {
+                menu.addItem(makeMenuItem(String(localized: "粘贴")) {
                     app.paste(into: currentDir, targetBrowser: browser)
                 })
-                menu.addItem(makeMenuItem("将项目移动到此处") {
+                menu.addItem(makeMenuItem(String(localized: "将项目移动到此处")) {
                     app.actions.moveClipboardItems(into: currentDir, in: browser)
                 })
             } else if app.clipboard.canPasteAsFile {
                 menu.addItem(.separator())
-                menu.addItem(makeMenuItem("将剪贴板内容粘贴为文件") {
+                menu.addItem(makeMenuItem(String(localized: "将剪贴板内容粘贴为文件")) {
                     app.pasteClipboardAsFile(in: currentDir, targetBrowser: browser)
                 })
             }
 
             menu.addItem(.separator())
-            menu.addItem(makeMenuItem("刷新") { browser.reloadAll() })
-            menu.addItem(makeMenuItem("在终端中打开") { app.actions.openInTerminal(directory: currentDir) })
+            menu.addItem(makeMenuItem(String(localized: "刷新")) { browser.reloadAll() })
+            menu.addItem(makeMenuItem(String(localized: "在终端中打开")) { app.actions.openInTerminal(directory: currentDir) })
             menu.addItem(.separator())
-            let toggleHiddenTitle = app.settings.showHiddenFiles ? "隐藏隐藏文件" : "显示隐藏文件"
+            let toggleHiddenTitle = app.settings.showHiddenFiles ? String(localized: "隐藏隐藏文件") : String(localized: "显示隐藏文件")
             menu.addItem(makeMenuItem(toggleHiddenTitle) {
                 app.settings.showHiddenFiles.toggle()
             })
@@ -1056,7 +1157,7 @@ private struct FileListTableView: NSViewRepresentable {
 
         private func chooseApplication(for entry: FileEntry, app: AppState) {
             let panel = NSOpenPanel()
-            panel.title = "选择用于打开“\(entry.name)”的应用"
+            panel.title = String(localized: "选择用于打开“\(entry.name)”的应用")
             panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
             panel.allowedContentTypes = [.application]
             panel.allowsMultipleSelection = false
@@ -1131,7 +1232,7 @@ private final class FileListTableRowView: NSTableRowView {
 
 private final class FileListLoadingCellView: NSTableCellView {
     private let spinner = NSProgressIndicator()
-    private let label = NSTextField(labelWithString: "正在读取…")
+    private let label = NSTextField(labelWithString: String(localized: "正在读取…"))
     private var depth: Int = 0
     private var horizontalInset: CGFloat = 10
 
@@ -1232,12 +1333,15 @@ private final class FileListRowCellView: NSTableCellView, NSTextFieldDelegate {
 
     private var depth: Int = 0
     private var iconDimension: CGFloat = 16
-    private var columnLayout = FileListColumnLayout(
+    private var columnLayout = FileListTableLayout(
         horizontalInset: 10,
         columnHandleWidth: 7,
-        dateWidth: 140,
-        sizeWidth: 84,
-        kindWidth: 110
+        columns: FileListColumnLayout.compute(
+            availableWidth: 800,
+            preferredDateWidth: 140,
+            preferredSizeWidth: 84,
+            preferredKindWidth: 110
+        )
     )
 
     override init(frame frameRect: NSRect) {
@@ -1311,7 +1415,7 @@ private final class FileListRowCellView: NSTableCellView, NSTextFieldDelegate {
         isExpanded: Bool,
         isCut: Bool,
         isRenaming: Bool,
-        layout: FileListColumnLayout,
+        layout: FileListTableLayout,
         appearance: FileListAppearance,
         onToggleExpand: @escaping () -> Void,
         onRenameCommit: @escaping (String) -> Bool,
@@ -1337,7 +1441,11 @@ private final class FileListRowCellView: NSTableCellView, NSTextFieldDelegate {
         nameLabel.stringValue = entry.displayName(includingExtension: appearance.showFileExtensions)
         tagDotsView.tagNames = entry.tagNames
         tagDotsView.isHidden = isRenaming || tagDotsView.colors.isEmpty
-        dateLabel.stringValue = listDateText(entry.modificationDate, style: appearance.dateFormatStyle)
+        dateLabel.stringValue = listDateText(
+            entry.modificationDate,
+            style: appearance.dateFormatStyle,
+            compact: layout.columns.usesCompactDate
+        )
         sizeLabel.stringValue = listSizeText(for: entry)
         kindLabel.stringValue = listKindText(for: entry)
 
@@ -1353,7 +1461,7 @@ private final class FileListRowCellView: NSTableCellView, NSTextFieldDelegate {
         needsLayout = true
     }
 
-    func applyLayout(_ layout: FileListColumnLayout) {
+    func applyLayout(_ layout: FileListTableLayout) {
         guard columnLayout != layout else { return }
         columnLayout = layout
         needsLayout = true
@@ -1475,18 +1583,40 @@ private final class FileListRowCellView: NSTableCellView, NSTextFieldDelegate {
         let h = bounds.height
         let inset = columnLayout.horizontalInset
         let gap = columnLayout.columnHandleWidth
-
-        let kindX = w - inset - columnLayout.kindWidth
-        let sizeX = kindX - gap - columnLayout.sizeWidth
-        let dateX = sizeX - gap - columnLayout.dateWidth
-        let nameRight = max(inset + 40, dateX - gap - 4)
+        let cols = columnLayout.columns
 
         let textH: CGFloat = 16
         let textY = floor((h - textH) / 2)
 
-        kindLabel.frame = NSRect(x: kindX, y: textY, width: columnLayout.kindWidth, height: textH)
-        sizeLabel.frame = NSRect(x: sizeX, y: textY, width: columnLayout.sizeWidth, height: textH)
-        dateLabel.frame = NSRect(x: dateX, y: textY, width: columnLayout.dateWidth, height: textH)
+        var cursorX = w - inset
+        if cols.showsKind {
+            kindLabel.isHidden = false
+            cursorX -= cols.kindWidth
+            kindLabel.frame = NSRect(x: cursorX, y: textY, width: cols.kindWidth, height: textH)
+            cursorX -= gap
+        } else {
+            kindLabel.isHidden = true
+        }
+
+        if cols.showsSize {
+            sizeLabel.isHidden = false
+            cursorX -= cols.sizeWidth
+            sizeLabel.frame = NSRect(x: cursorX, y: textY, width: cols.sizeWidth, height: textH)
+            cursorX -= gap
+        } else {
+            sizeLabel.isHidden = true
+        }
+
+        if cols.showsDate {
+            dateLabel.isHidden = false
+            cursorX -= cols.dateWidth
+            dateLabel.frame = NSRect(x: cursorX, y: textY, width: cols.dateWidth, height: textH)
+            cursorX -= gap
+        } else {
+            dateLabel.isHidden = true
+        }
+
+        let nameRight = max(inset + 40, cursorX - 4)
 
         var x = inset + CGFloat(depth) * 16
         disclosureButton.frame = NSRect(x: x, y: floor((h - 12) / 2), width: 12, height: 12)
@@ -1505,15 +1635,25 @@ private final class FileListRowCellView: NSTableCellView, NSTextFieldDelegate {
             let fieldH: CGFloat = min(h - 2, 20)
             renameField.frame = NSRect(x: x, y: floor((h - fieldH) / 2), width: availNameWidth, height: fieldH)
         } else {
-            let dotsWidth: CGFloat = tagDotsView.isHidden ? 0 : tagDotsView.intrinsicWidth
-            let dotsGap: CGFloat = dotsWidth > 0 ? 5 : 0
-            let maxLabelW = max(0, availNameWidth - dotsWidth - dotsGap)
-            let fittingW = min(maxLabelW, ceil(nameLabel.intrinsicContentSize.width))
             let nameH: CGFloat = 17
-            nameLabel.frame = NSRect(x: x, y: floor((h - nameH) / 2), width: fittingW, height: nameH)
-            if !tagDotsView.isHidden {
+            let nameY = floor((h - nameH) / 2)
+            if tagDotsView.isHidden {
+                nameLabel.frame = NSRect(x: x, y: nameY, width: availNameWidth, height: nameH)
+            } else {
+                let dotsWidth = tagDotsView.intrinsicWidth
+                let dotsGap: CGFloat = 5
+                let maxLabelW = max(0, availNameWidth - dotsWidth - dotsGap)
+                // 使用 cellSize 而非 intrinsicContentSize：后者会扣除 NSTextField 的 alignmentRectInsets（左右各 2pt），
+                // 直接赋给 frame.width 会导致所有文件名比实际渲染宽度窄 4pt 而被异常截断。
+                let neededW = ceil(
+                    nameLabel.cell?.cellSize(
+                        forBounds: NSRect(x: 0, y: 0, width: .greatestFiniteMagnitude, height: nameH)
+                    ).width ?? nameLabel.fittingSize.width
+                )
+                let labelW = min(maxLabelW, neededW)
+                nameLabel.frame = NSRect(x: x, y: nameY, width: labelW, height: nameH)
                 tagDotsView.frame = NSRect(
-                    x: x + fittingW + dotsGap,
+                    x: x + labelW + dotsGap,
                     y: floor((h - 9) / 2),
                     width: dotsWidth,
                     height: 9
@@ -1529,7 +1669,7 @@ private final class FinderTagDotsNSView: NSView {
     var tagNames: [String] = [] {
         didSet {
             guard tagNames != oldValue else { return }
-            colors = Array(tagNames.compactMap(Self.nsColor(forTagName:)).prefix(3))
+            colors = Array(tagNames.compactMap(FinderTagOption.nsColor(forTagName:)).prefix(3))
             needsDisplay = true
         }
     }
@@ -1554,19 +1694,6 @@ private final class FinderTagDotsNSView: NSView {
             strokeColor.setStroke()
             path.lineWidth = 0.75
             path.stroke()
-        }
-    }
-
-    private static func nsColor(forTagName tagName: String) -> NSColor? {
-        switch tagName.lowercased() {
-        case "红色", "red": .systemRed
-        case "橙色", "orange": .systemOrange
-        case "黄色", "yellow": .systemYellow
-        case "绿色", "green": .systemGreen
-        case "蓝色", "blue": .systemBlue
-        case "紫色", "purple": .systemPurple
-        case "灰色", "gray", "grey": .systemGray
-        default: nil
         }
     }
 }

@@ -9,7 +9,13 @@ struct GalleryView: View {
     var tab: TabItem? = nil
     var pane: TabItem.Pane? = nil
 
+    private struct PreviewTaskKey: Equatable {
+        let url: URL?
+        let revision: Int
+    }
+
     @State private var previewImage: NSImage?
+    @State private var loadedPreviewURL: URL?
     @FocusState private var isFocused: Bool
 
     private var settings: AppSettings { app.settings }
@@ -130,8 +136,12 @@ struct GalleryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor).opacity(0.4))
         .contextMenu { backgroundMenu }
-        .task(id: selectedEntry?.url) {
-            previewImage = nil
+        .task(id: PreviewTaskKey(url: selectedEntry?.url, revision: app.fileContentRevision)) {
+            let currentURL = selectedEntry?.url
+            if loadedPreviewURL != currentURL {
+                previewImage = nil
+                loadedPreviewURL = currentURL
+            }
             guard let entry = selectedEntry, !entry.isBrowsableDirectory else { return }
             let image = await ThumbnailProvider.thumbnail(for: entry.url, size: 1024)
             // 选中项可能在生成期间已经改变，过期结果不能覆盖当前预览。
@@ -158,17 +168,17 @@ struct GalleryView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                Text("·").foregroundStyle(.tertiary)
+                Text(verbatim: "·").foregroundStyle(.tertiary)
                 Text(listSizeText(for: entry))
                     .foregroundStyle(.secondary)
-                Text("·").foregroundStyle(.tertiary)
+                Text(verbatim: "·").foregroundStyle(.tertiary)
                 Text(listDateText(entry.modificationDate))
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             if let entry = selectedEntry,
                let index = entries.firstIndex(where: { $0.url.hasSameFileLocation(as: entry.url) }) {
-                Text("\(index + 1) / \(entries.count)")
+                Text(verbatim: "\(index + 1) / \(entries.count)")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
@@ -188,7 +198,8 @@ struct GalleryView: View {
                         GalleryThumbnail(
                             entry: entry,
                             isSelected: isSelected(entry),
-                            isCut: app.clipboard.isCut(entry.url)
+                            isCut: app.clipboard.isCut(entry.url),
+                            contentRevision: app.fileContentRevision
                         )
                         .id(entry.url)
                         .onTapGesture { select(entry) }
@@ -253,6 +264,12 @@ private struct GalleryThumbnail: View {
     let entry: FileEntry
     let isSelected: Bool
     let isCut: Bool
+    let contentRevision: Int
+
+    private struct ThumbnailTaskKey: Equatable {
+        let url: URL
+        let revision: Int
+    }
 
     @State private var thumbnail: NSImage?
 
@@ -282,7 +299,7 @@ private struct GalleryThumbnail: View {
         }
         .contentShape(Rectangle())
         .opacity(isCut ? 0.45 : 1)
-        .task(id: entry.url) {
+        .task(id: ThumbnailTaskKey(url: entry.url, revision: contentRevision)) {
             guard !entry.isBrowsableDirectory else { return }
             let image = await ThumbnailProvider.thumbnail(for: entry.url, size: 128)
             guard !Task.isCancelled else { return }

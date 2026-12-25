@@ -14,10 +14,10 @@ final class SearchSession {
 
         var title: String {
             switch self {
-            case .name: "名称"
-            case .location: "位置"
-            case .size: "大小"
-            case .date: "修改日期"
+            case .name: String(localized: "名称")
+            case .location: String(localized: "位置")
+            case .size: String(localized: "大小")
+            case .date: String(localized: "修改日期")
             }
         }
     }
@@ -92,21 +92,21 @@ final class SearchSession {
 
     var scopeTitle: String {
         switch scope {
-        case .currentFolder: "当前路径"
-        case .workspace: "当前工作区"
-        case .global: "全局"
-        case .custom: "所选文件夹"
+        case .currentFolder: String(localized: "当前路径")
+        case .workspace: String(localized: "当前工作区")
+        case .global: String(localized: "全局")
+        case .custom: String(localized: "所选文件夹")
         }
     }
 
     var scopeDetail: String {
         switch scope {
         case .currentFolder:
-            currentFolderURL?.lastPathComponent ?? "未选择目录"
+            currentFolderURL?.lastPathComponent ?? String(localized: "未选择目录")
         case .workspace:
-            "\(appState.tabManager.tabs.count) 个标签页"
+            String(localized: "\(appState.tabManager.tabs.count) 个标签页")
         case .global:
-            "主目录、应用程序与外接卷"
+            String(localized: "主目录、应用程序与外接卷")
         case .custom(let url):
             (url.path as NSString).abbreviatingWithTildeInPath
         }
@@ -248,7 +248,7 @@ final class SearchSession {
             do {
                 _ = try NSRegularExpression(pattern: trimmed, options: [.caseInsensitive])
             } catch {
-                regexError = "正则表达式语法无效"
+                regexError = String(localized: "正则表达式语法无效")
                 results = []
                 displayed = []
                 isSearching = false

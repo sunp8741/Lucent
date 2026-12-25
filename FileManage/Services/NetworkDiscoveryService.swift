@@ -245,10 +245,10 @@ final class NetworkDiscoveryService {
             publishStatusErrorMessage()
         case .waiting(let error), .failed(let error):
             if Self.isLocalNetworkPermissionError(error) {
-                errorsByType[descriptor.bonjourType] = "没有本地网络访问权限，请前往「系统设置 → 隐私与安全性 → 本地网络」允许 FileManage 访问本地网络。"
+                errorsByType[descriptor.bonjourType] = String(localized: "没有本地网络访问权限，请前往「系统设置 → 隐私与安全性 → 本地网络」允许 FileManage 访问本地网络。")
                 publishStatusErrorMessage()
             } else if case .failed = state {
-                errorsByType[descriptor.bonjourType] = "\(descriptor.protocolType.displayName) 局域网扫描失败：\(error.localizedDescription)"
+                errorsByType[descriptor.bonjourType] = String(localized: "\(descriptor.protocolType.displayName) 局域网扫描失败：\(error.localizedDescription)")
                 publishStatusErrorMessage()
             }
         default:

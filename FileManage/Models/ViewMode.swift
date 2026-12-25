@@ -6,10 +6,10 @@ enum ViewMode: String, CaseIterable, Codable, Sendable {
 
     var title: String {
         switch self {
-        case .icons: "图标视图"
-        case .list: "列表视图"
-        case .columns: "分栏视图"
-        case .gallery: "画廊视图"
+        case .icons: String(localized: "图标视图")
+        case .list: String(localized: "列表视图")
+        case .columns: String(localized: "分栏视图")
+        case .gallery: String(localized: "画廊视图")
         }
     }
 
@@ -28,10 +28,10 @@ enum FileSortKey: String, CaseIterable, Codable, Sendable {
 
     var title: String {
         switch self {
-        case .name: "名称"
-        case .modificationDate: "修改日期"
-        case .size: "大小"
-        case .kind: "种类"
+        case .name: String(localized: "名称")
+        case .modificationDate: String(localized: "修改日期")
+        case .size: String(localized: "大小")
+        case .kind: String(localized: "种类")
         }
     }
 }

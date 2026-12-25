@@ -12,9 +12,9 @@ struct SaveWorkspaceSheet: View {
 
     private var summary: String {
         if dualPaneCount > 0 {
-            return "将保存当前窗口的 \(tabCount) 个标签页（含 \(dualPaneCount) 个双栏布局）及其视图与排序状态。"
+            return String(localized: "将保存当前窗口的 \(tabCount) 个标签页（含 \(dualPaneCount) 个双栏布局）及其视图与排序状态。")
         }
-        return "将保存当前窗口的 \(tabCount) 个标签页及其视图与排序状态。"
+        return String(localized: "将保存当前窗口的 \(tabCount) 个标签页及其视图与排序状态。")
     }
 
     var body: some View {

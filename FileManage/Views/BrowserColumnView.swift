@@ -269,11 +269,16 @@ struct BrowserColumnView: View {
                 effectiveBrowser.columns.first(where: { $0.id == column.id })?.selection ?? []
             },
             set: { newValue in
-                if let tab, let pane, tab.isDualPane {
+                let currentSelection = effectiveBrowser.columns.first(where: { $0.id == column.id })?.selection ?? []
+                if newValue.isEmpty && currentSelection.isEmpty { return }
+                if !newValue.isEmpty, let tab, let pane, tab.isDualPane {
                     tab.activePane = pane
                 }
                 effectiveBrowser.updateSelection(newValue, in: column.id)
                 if !newValue.isEmpty {
+                    focusedColumnID = column.id
+                } else if let focused = focusedColumnID,
+                          !effectiveBrowser.columns.contains(where: { $0.id == focused }) {
                     focusedColumnID = column.id
                 }
             }

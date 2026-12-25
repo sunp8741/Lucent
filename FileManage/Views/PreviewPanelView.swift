@@ -137,13 +137,15 @@ private struct ImagePreviewView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 if let w = content.pixelWidth, let h = content.pixelHeight {
-                    Text("\(w) × \(h)")
+                    Text(verbatim: "\(w) × \(h)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                Text("·")
+                Text(verbatim: "·")
                     .foregroundStyle(.tertiary)
-                Text(isActualSize ? "原始大小 (\(Int(zoomScale * 100))%)" : "适应窗口 (\(Int(zoomScale * 100))%)")
+                Text(isActualSize
+                    ? String(localized: "原始大小 (\(Int(zoomScale * 100))%)")
+                    : String(localized: "适应窗口 (\(Int(zoomScale * 100))%)"))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
 
@@ -156,7 +158,7 @@ private struct ImagePreviewView: View {
                     controlButton("plus.magnifyingglass", help: "放大") {
                         zoomScale = min(6.0, zoomScale * 1.25)
                     }
-                    Button(isActualSize ? "适应" : "100%") {
+                    Button(isActualSize ? String(localized: "适应") : "100%") {
                         isActualSize.toggle()
                         zoomScale = 1.0
                     }
@@ -217,7 +219,7 @@ private struct ImagePreviewView: View {
         }
     }
 
-    private func controlButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+    private func controlButton(_ symbol: String, help: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12))
@@ -237,7 +239,7 @@ private struct MarkdownPreviewView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text("Markdown")
+                Text(verbatim: "Markdown")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 if markdown.isTruncated {
@@ -514,7 +516,7 @@ private struct SpreadsheetPreviewView: View {
 
     private func columnHeaderView(widths: [CGFloat]) -> some View {
         HStack(spacing: 0) {
-            Text("")
+            Text(verbatim: "")
                 .frame(width: 46, height: 24)
                 .background(.quaternary.opacity(0.45))
                 .overlay(cellBorder)
@@ -532,7 +534,7 @@ private struct SpreadsheetPreviewView: View {
 
     private func rowView(number: Int, cells: [String], widths: [CGFloat]) -> some View {
         HStack(spacing: 0) {
-            Text("\(number)")
+            Text(verbatim: "\(number)")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .frame(width: 46, height: 24)
@@ -632,20 +634,41 @@ private struct FolderPreviewView: View {
 private struct QuickLookPreviewView: NSViewRepresentable {
     let url: URL
 
+    final class Coordinator {
+        var currentURL: URL?
+        var isClosed = false
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
     func makeNSView(context: Context) -> NSView {
         guard let view = QLPreviewView(frame: .zero, style: .normal) else {
             return NSView()
         }
         view.autostarts = true
-        view.shouldCloseWithWindow = true
+        view.shouldCloseWithWindow = false
         view.previewItem = url as NSURL
+        context.coordinator.currentURL = url
+        context.coordinator.isClosed = false
         return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
-        guard let view = nsView as? QLPreviewView else { return }
+        guard !context.coordinator.isClosed,
+              let view = nsView as? QLPreviewView else { return }
+        guard context.coordinator.currentURL != url else { return }
+        context.coordinator.currentURL = url
         view.previewItem = url as NSURL
-        view.refreshPreviewItem()
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.isClosed = true
+        coordinator.currentURL = nil
+        guard let view = nsView as? QLPreviewView else { return }
+        view.previewItem = nil
+        view.close()
     }
 }
 
@@ -664,7 +687,7 @@ private struct FailurePreviewView: View {
             Text("无法预览此文件")
                 .font(.headline)
 
-            Text(message.isEmpty ? "该格式暂不支持预览。" : message)
+            Text(message.isEmpty ? String(localized: "该格式暂不支持预览。") : message)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

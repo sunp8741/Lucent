@@ -1,3 +1,4 @@
+import AppKit
 import CryptoKit
 import Foundation
 import ImageIO
@@ -12,6 +13,14 @@ struct FinderTagOption: Identifiable, Hashable, Sendable {
     var id: String { name }
 
     var swiftUIColor: Color {
+        Self.swiftUIColor(forColorName: colorName)
+    }
+
+    var nsColor: NSColor {
+        Self.nsColor(forColorName: colorName)
+    }
+
+    private static func swiftUIColor(forColorName colorName: String) -> Color {
         switch colorName {
         case "red": .red
         case "orange": .orange
@@ -23,28 +32,83 @@ struct FinderTagOption: Identifiable, Hashable, Sendable {
         }
     }
 
+    private static func nsColor(forColorName colorName: String) -> NSColor {
+        switch colorName {
+        case "red": .systemRed
+        case "orange": .systemOrange
+        case "yellow": .systemYellow
+        case "green": .systemGreen
+        case "blue": .systemBlue
+        case "purple": .systemPurple
+        default: .systemGray
+        }
+    }
+
+    @MainActor
+    private static var dotImageCache: [String: NSImage] = [:]
+
+    /// 用于 macOS 右键子菜单的非模板彩色圆点图标（缓存复用）。
+    @MainActor
+    var dotImage: NSImage {
+        Self.dotImage(for: colorName, color: nsColor)
+    }
+
+    @MainActor
+    static func dotImage(for colorName: String, color: NSColor, diameter: CGFloat = 10) -> NSImage {
+        let key = "\(colorName)|\(diameter)"
+        if let cached = dotImageCache[key] {
+            return cached
+        }
+        let size = NSSize(width: diameter, height: diameter)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let insetRect = rect.insetBy(dx: 0.5, dy: 0.5)
+            let path = NSBezierPath(ovalIn: insetRect)
+            color.setFill()
+            path.fill()
+            NSColor.labelColor.withAlphaComponent(0.18).setStroke()
+            path.lineWidth = 0.5
+            path.stroke()
+            return true
+        }
+        image.isTemplate = false
+        dotImageCache[key] = image
+        return image
+    }
+
     static let standardTags: [FinderTagOption] = [
-        FinderTagOption(name: "红色", colorName: "red"),
-        FinderTagOption(name: "橙色", colorName: "orange"),
-        FinderTagOption(name: "黄色", colorName: "yellow"),
-        FinderTagOption(name: "绿色", colorName: "green"),
-        FinderTagOption(name: "蓝色", colorName: "blue"),
-        FinderTagOption(name: "紫色", colorName: "purple"),
-        FinderTagOption(name: "灰色", colorName: "gray")
+        FinderTagOption(name: String(localized: "红色"), colorName: "red"),
+        FinderTagOption(name: String(localized: "橙色"), colorName: "orange"),
+        FinderTagOption(name: String(localized: "黄色"), colorName: "yellow"),
+        FinderTagOption(name: String(localized: "绿色"), colorName: "green"),
+        FinderTagOption(name: String(localized: "蓝色"), colorName: "blue"),
+        FinderTagOption(name: String(localized: "紫色"), colorName: "purple"),
+        FinderTagOption(name: String(localized: "灰色"), colorName: "gray")
     ]
+
+    /// 单一标签名到颜色标识映射，同时兼容中文与英文系统 Finder 标签名（如 "红色"/"Red"）。
+    private static func resolvedColorName(forTagName tagName: String) -> String? {
+        switch tagName.lowercased() {
+        case "红色", "red": "red"
+        case "橙色", "orange": "orange"
+        case "黄色", "yellow": "yellow"
+        case "绿色", "green": "green"
+        case "蓝色", "blue": "blue"
+        case "紫色", "purple": "purple"
+        case "灰色", "gray", "grey": "gray"
+        default: nil
+        }
+    }
 
     /// 同时兼容中文与英文系统 Finder 标签名（如 "红色"/"Red"）。
     static func color(forTagName tagName: String) -> Color? {
-        switch tagName.lowercased() {
-        case "红色", "red": .red
-        case "橙色", "orange": .orange
-        case "黄色", "yellow": .yellow
-        case "绿色", "green": .green
-        case "蓝色", "blue": .blue
-        case "紫色", "purple": .purple
-        case "灰色", "gray", "grey": .gray
-        default: nil
-        }
+        guard let colorName = resolvedColorName(forTagName: tagName) else { return nil }
+        return swiftUIColor(forColorName: colorName)
+    }
+
+    /// 返回 AppKit 颜色（与 `color(forTagName:)` 共享同一数据源）。
+    static func nsColor(forTagName tagName: String) -> NSColor? {
+        guard let colorName = resolvedColorName(forTagName: tagName) else { return nil }
+        return nsColor(forColorName: colorName)
     }
 }
 
@@ -118,10 +182,10 @@ enum FileInspectorService {
         let isPackage = values?.isPackage ?? false
         let isBrowsableDir = isDirectory && !isPackage
         let kind: String = {
-            if isBrowsableDir { return "文件夹" }
+            if isBrowsableDir { return String(localized: "文件夹") }
             if let description = values?.contentType?.localizedDescription { return description }
             let ext = url.pathExtension
-            return ext.isEmpty ? "文件" : ext.uppercased()
+            return ext.isEmpty ? String(localized: "文件") : ext.uppercased()
         }()
 
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
@@ -192,9 +256,21 @@ enum FileInspectorService {
         }
     }
 
+    /// 计算更新后的标签列表：添加时保持已有顺序且不重复，移除时剔除所有匹配项。
+    static func updatingTags(_ existing: [String], tagName: String, enabled: Bool) -> [String] {
+        if enabled {
+            return existing.contains(tagName) ? existing : existing + [tagName]
+        }
+        return existing.filter { $0 != tagName }
+    }
+
     /// 读写 macOS 原生 Finder 标签（写入 `NSURLTagNamesKey`）。
     static func readTags(for url: URL) -> [String] {
-        (try? url.resourceValues(forKeys: [.tagNamesKey]).tagNames) ?? []
+        (try? readTagsThrowing(for: url)) ?? []
+    }
+
+    static func readTagsThrowing(for url: URL) throws -> [String] {
+        try url.resourceValues(forKeys: [.tagNamesKey]).tagNames ?? []
     }
 
     static func writeTags(_ tags: [String], for url: URL) throws {

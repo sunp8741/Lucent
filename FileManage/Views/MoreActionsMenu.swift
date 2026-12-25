@@ -54,7 +54,7 @@ struct MoreActionsMenu: View {
 
             Divider()
 
-            Button(app.settings.showInspector ? "隐藏简介" : "显示简介") {
+            Button(app.settings.showInspector ? String(localized: "隐藏简介") : String(localized: "显示简介")) {
                 app.toggleInspector()
             }
 
@@ -101,8 +101,9 @@ struct MoreActionsMenu: View {
     }
 
     private var quickLookTitle: String {
-        guard let selection else { return "快速查看" }
-        return "快速查看“\(selection.displayName(includingExtension: true))”"
+        guard let selection else { return String(localized: "快速查看") }
+        let name = selection.displayName(includingExtension: true)
+        return String(localized: "快速查看“\(name)”")
     }
 
     private var sortDescendingBinding: Binding<Bool> {

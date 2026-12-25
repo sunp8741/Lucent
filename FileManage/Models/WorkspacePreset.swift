@@ -38,8 +38,8 @@ struct WorkspacePreset: Codable, Identifiable, Hashable, Sendable {
     var summaryText: String {
         let dualCount = tabs.filter(\.isDualPane).count
         if dualCount > 0 {
-            return "\(tabs.count) 个标签页 · \(dualCount) 个双栏"
+            return String(localized: "\(tabs.count) 个标签页 · \(dualCount) 个双栏")
         }
-        return "\(tabs.count) 个标签页"
+        return String(localized: "\(tabs.count) 个标签页")
     }
 }

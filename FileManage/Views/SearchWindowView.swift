@@ -9,6 +9,7 @@ struct SearchWindowView: View {
     var openFolder: (URL) -> Void
     var close: () -> Void
     var togglePreview: ([URL]) -> Void
+    var anchorWindow: () -> NSWindow? = { nil }
 
     @State private var selection: Set<URL> = []
     @Environment(\.appearsActive) private var appearsActive
@@ -50,9 +51,9 @@ struct SearchWindowView: View {
 
             if let tag = session.tagFilter, !tag.isEmpty {
                 HStack(spacing: 4) {
-                    if let option = FinderTagOption.standardTags.first(where: { $0.name == tag }) {
+                    if let color = FinderTagOption.color(forTagName: tag) {
                         Circle()
-                            .fill(option.swiftUIColor)
+                            .fill(color)
                             .frame(width: 8, height: 8)
                     }
                     Text(tag)
@@ -87,8 +88,8 @@ struct SearchWindowView: View {
     private var scopeMenu: some View {
         Menu {
             scopeButton(.currentFolder, detail: currentFolderName)
-            scopeButton(.workspace, detail: "\(appState.tabManager.tabs.count) 个标签页")
-            scopeButton(.global, detail: "所有可访问位置")
+            scopeButton(.workspace, detail: String(localized: "\(appState.tabManager.tabs.count) 个标签页"))
+            scopeButton(.global, detail: String(localized: "所有可访问位置"))
             if let url = session.scope.customURL {
                 Button {
                     session.setCustomScope(url)
@@ -126,17 +127,17 @@ struct SearchWindowView: View {
 
     private func scopeTitle(for scope: SearchScope) -> String {
         switch scope {
-        case .currentFolder: "当前路径"
-        case .workspace: "当前工作区"
-        case .global: "全局"
-        case .custom: "所选文件夹"
+        case .currentFolder: String(localized: "当前路径")
+        case .workspace: String(localized: "当前工作区")
+        case .global: String(localized: "全局")
+        case .custom: String(localized: "所选文件夹")
         }
     }
 
     private var currentFolderName: String {
         appState.browser.activeDirectory?.lastPathComponent
             ?? appState.browser.rootURL?.lastPathComponent
-            ?? "未选择目录"
+            ?? String(localized: "未选择目录")
     }
 
     private func chooseFolder() {
@@ -144,8 +145,8 @@ struct SearchWindowView: View {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "搜索"
-        panel.message = "选择要搜索的文件夹"
+        panel.prompt = String(localized: "搜索")
+        panel.message = String(localized: "选择要搜索的文件夹")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         session.setCustomScope(url)
     }
@@ -288,7 +289,7 @@ struct SearchWindowView: View {
         }
     }
 
-    private func emptyState(icon: String, title: String) -> some View {
+    private func emptyState(icon: String, title: LocalizedStringKey) -> some View {
         VStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: 28))
@@ -401,11 +402,12 @@ struct SearchWindowView: View {
         Button("快速查看") { togglePreview(targets.map(\.url)) }
 
         if let first = targets.first {
+            let targetURLs = targets.map(\.url)
+            let targetEntries = targets.map(\.fileEntry)
+            let fileURLs = targetURLs.filter(\.isFileURL)
+
             Button("在访达中显示") {
                 appState.actions.revealInFinder(first.fileEntry)
-            }
-            Button(targets.count > 1 ? "拷贝路径（\(targets.count) 项）" : "拷贝路径") {
-                appState.actions.copyPaths(targets.map(\.fileEntry))
             }
             if first.isDirectory && !first.isPackage {
                 Button("在终端中打开") {
@@ -415,13 +417,57 @@ struct SearchWindowView: View {
 
             Divider()
 
-            Button(targets.count > 1 ? "移到废纸篓（\(targets.count) 项）" : "移到废纸篓", role: .destructive) {
-                appState.actions.moveToTrash(targets.map(\.fileEntry), in: appState.browser)
-                selection.subtract(targets.map(\.url))
+            Button(targets.count > 1 ? String(localized: "拷贝（\(targets.count) 项）") : String(localized: "拷贝")) {
+                appState.actions.copyItems(targetURLs)
+            }
+            Button(targets.count > 1 ? String(localized: "剪切（\(targets.count) 项）") : String(localized: "剪切")) {
+                appState.actions.cutItems(targetURLs)
+            }
+            Button(targets.count > 1 ? String(localized: "拷贝路径（\(targets.count) 项）") : String(localized: "拷贝路径")) {
+                appState.actions.copyPaths(targetEntries)
+            }
+
+            if !fileURLs.isEmpty {
+                StatelessFinderTagsSubmenu(
+                    targetURLs: fileURLs,
+                    actions: appState.actions,
+                    browser: appState.browser,
+                    onTagsChanged: {
+                        if session.tagFilter != nil {
+                            session.searchNow()
+                        }
+                    }
+                )
+            }
+
+            Divider()
+
+            if !QuickActionService.availableCategories(for: targetEntries).isEmpty {
+                QuickActionsSubmenu(
+                    targets: targetEntries,
+                    actions: appState.actions,
+                    browser: appState.browser,
+                    preferredWindow: anchorWindow
+                )
+            }
+
+            Button(targets.count > 1 ? String(localized: "共享（\(targets.count) 项）…") : String(localized: "共享…")) {
+                appState.actions.share(urls: targetURLs, preferredWindow: anchorWindow())
+            }
+            Button(targets.count > 1 ? String(localized: "隔空投送（\(targets.count) 项）") : String(localized: "隔空投送")) {
+                appState.actions.sendViaAirDrop(urls: targetURLs, preferredWindow: anchorWindow())
+            }
+            .disabled(!appState.actions.canAirDrop(urls: targetURLs))
+
+            Divider()
+
+            Button(targets.count > 1 ? String(localized: "移到废纸篓（\(targets.count) 项）") : String(localized: "移到废纸篓"), role: .destructive) {
+                appState.actions.moveToTrash(targetEntries, in: appState.browser)
+                selection.subtract(targetURLs)
                 session.searchNow()
             }
-            Button(targets.count > 1 ? "立即删除（\(targets.count) 项）…" : "立即删除…", role: .destructive) {
-                appState.requestPermanentDelete(targets.map(\.fileEntry), in: appState.browser)
+            Button(targets.count > 1 ? String(localized: "立即删除（\(targets.count) 项）…") : String(localized: "立即删除…"), role: .destructive) {
+                appState.requestPermanentDelete(targetEntries, in: appState.browser)
             }
         }
     }
@@ -442,7 +488,7 @@ struct SearchWindowView: View {
             Spacer(minLength: 0)
 
             if session.hasSearched {
-                Text(session.lastUsedSpotlight ? "Spotlight 索引" : "实时扫描")
+                Text(session.lastUsedSpotlight ? String(localized: "Spotlight 索引") : String(localized: "实时扫描"))
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
@@ -462,14 +508,14 @@ struct SearchWindowView: View {
 
     private var statusText: String {
         if session.isSearching {
-            return "正在搜索… 已找到 \(session.results.count) 项"
+            return String(localized: "正在搜索… 已找到 \(session.results.count) 项")
         }
         if !session.hasSearched {
-            return "共 \(session.results.count) 个项目"
+            return String(localized: "共 \(session.results.count) 个项目")
         }
         if session.displayed.isEmpty {
-            return "共 0 个项目"
+            return String(localized: "共 \(0) 个项目")
         }
-        return "共 \(session.results.count) 个项目"
+        return String(localized: "共 \(session.results.count) 个项目")
     }
 }

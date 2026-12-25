@@ -7,43 +7,59 @@ struct DualPaneBrowserView: View {
     @Environment(AppState.self) private var app
     let tab: TabItem
 
-    private let dividerHitWidth: CGFloat = 7
-    private let minPaneWidth: CGFloat = 220
+    private let dividerVisualWidth: CGFloat = 1
+    private let dividerHitWidth: CGFloat = 9
+    private let preferredMinPaneWidth: CGFloat = 220
 
     var body: some View {
         GeometryReader { geometry in
-            let totalWidth = geometry.size.width
-            let usableWidth = max(minPaneWidth * 2, totalWidth - dividerHitWidth)
-            let leftWidth = min(max(minPaneWidth, usableWidth * tab.splitRatio), usableWidth - minPaneWidth)
-            let rightWidth = usableWidth - leftWidth
+            let layout = DualPaneSplitLayout.compute(
+                totalWidth: geometry.size.width,
+                splitRatio: tab.splitRatio,
+                dividerWidth: dividerVisualWidth,
+                preferredMinPaneWidth: preferredMinPaneWidth
+            )
+            let usableWidth = layout.leftWidth + layout.rightWidth
 
-            HStack(spacing: 0) {
-                PaneView(
-                    browser: tab.leftBrowser,
-                    tab: tab,
-                    pane: .left,
-                    isFocused: tab.activePane == .left
-                )
-                .frame(width: leftWidth)
+            ZStack(alignment: .topLeading) {
+                HStack(spacing: 0) {
+                    PaneView(
+                        browser: tab.leftBrowser,
+                        tab: tab,
+                        pane: .left,
+                        isFocused: tab.activePane == .left
+                    )
+                    .frame(width: layout.leftWidth, height: geometry.size.height)
+                    .clipped()
+
+                    Color.clear
+                        .frame(width: layout.dividerWidth, height: geometry.size.height)
+
+                    PaneView(
+                        browser: tab.rightBrowser,
+                        tab: tab,
+                        pane: .right,
+                        isFocused: tab.activePane == .right
+                    )
+                    .frame(width: layout.rightWidth, height: geometry.size.height)
+                    .clipped()
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
 
                 SplitDividerView(
                     usableWidth: usableWidth,
-                    minPaneWidth: minPaneWidth,
+                    minPaneWidth: layout.effectiveMinPaneWidth,
                     splitRatio: Binding(
                         get: { tab.splitRatio },
                         set: { tab.splitRatio = $0 }
                     )
                 )
-                .frame(width: dividerHitWidth)
-
-                PaneView(
-                    browser: tab.rightBrowser,
-                    tab: tab,
-                    pane: .right,
-                    isFocused: tab.activePane == .right
-                )
-                .frame(width: rightWidth)
+                .frame(width: dividerHitWidth, height: geometry.size.height)
+                .padding(.leading, max(0, layout.leftWidth + (layout.dividerWidth - dividerHitWidth) / 2))
+                .zIndex(10)
             }
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            .clipped()
         }
     }
 }
@@ -57,6 +73,9 @@ private struct PaneView: View {
     let tab: TabItem
     let pane: TabItem.Pane
     let isFocused: Bool
+
+    @State private var isHoveringParent = false
+    @State private var isHoveringViewMode = false
 
     private var currentDirectory: URL {
         browser.activeDirectory
@@ -80,10 +99,19 @@ private struct PaneView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 DirectoryContentView(browser: browser, tab: tab, pane: pane)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .controlBackgroundColor))
+        .overlay {
+            if !isFocused {
+                Color.primary.opacity(0.018)
+                    .allowsHitTesting(false)
+            }
+        }
+        .clipped()
         .contentShape(Rectangle())
         .simultaneousGesture(
             TapGesture().onEnded {
@@ -107,47 +135,74 @@ private struct PaneView: View {
                     makeActive()
                     browser.navigate(to: url)
                 }
+                .frame(minWidth: 0, maxWidth: .infinity)
 
-                if currentDirectory.path != "/" {
-                    Button {
-                        makeActive()
-                        browser.goToParentDirectory()
-                    } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 20, height: 20)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("返回上级目录 (⌘↑)")
-                }
+                Rectangle()
+                    .fill(Color(nsColor: .separatorColor).opacity(0.65))
+                    .frame(width: 1, height: 12)
+                    .padding(.horizontal, 2)
 
-                Menu {
-                    ForEach(availableViewModes(isDualPane: true), id: \.self) { mode in
+                HStack(spacing: 2) {
+                    if currentDirectory.path != "/" {
                         Button {
                             makeActive()
-                            browser.setViewMode(mode)
+                            browser.goToParentDirectory()
                         } label: {
-                            Label(mode.title, systemImage: mode.symbolName)
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(isFocused ? Color.primary.opacity(0.78) : Color.secondary)
+                                .frame(width: 22, height: 20)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(isHoveringParent ? Color.primary.opacity(0.08) : Color.clear)
+                                )
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .onHover { isHoveringParent = $0 }
+                        .help("返回上级目录 (⌘↑)")
                     }
-                } label: {
-                    Image(systemName: browser.viewMode.symbolName)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 20, height: 20)
+
+                    Menu {
+                        ForEach(availableViewModes(isDualPane: true), id: \.self) { mode in
+                            Button {
+                                makeActive()
+                                browser.setViewMode(mode)
+                            } label: {
+                                Label(mode.title, systemImage: mode.symbolName)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: browser.viewMode.symbolName)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(isFocused ? Color.primary.opacity(0.78) : Color.secondary)
+                            .frame(width: 22, height: 20)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .fill(isHoveringViewMode ? Color.primary.opacity(0.08) : Color.clear)
+                            )
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .onHover { isHoveringViewMode = $0 }
+                    .help("切换此栏视图")
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
                 .fixedSize()
-                .help("切换此栏视图")
+                .layoutPriority(1)
             }
             .padding(.horizontal, 6)
-            .frame(height: 26)
-            .opacity(isFocused ? 1.0 : 0.72)
+            .frame(height: 28)
+            .opacity(isFocused ? 1.0 : 0.68)
         }
-        .background(isFocused ? Color(nsColor: .windowBackgroundColor).opacity(0.65) : Color(nsColor: .windowBackgroundColor).opacity(0.35))
+        .background {
+            ZStack {
+                Color(nsColor: .windowBackgroundColor).opacity(isFocused ? 0.85 : 0.45)
+                if isFocused {
+                    Color.accentColor.opacity(0.045)
+                }
+            }
+        }
     }
 
     private func makeActive() {
@@ -169,8 +224,14 @@ private struct SplitDividerView: View {
     @Binding var splitRatio: CGFloat
 
     @State private var isHovering = false
+    @State private var isDragging = false
     @State private var dragStartX: CGFloat?
     @State private var dragStartRatio: CGFloat = 0.5
+    @State private var cursorPushed = false
+
+    private var isActive: Bool {
+        isHovering || isDragging
+    }
 
     var body: some View {
         ZStack {
@@ -179,16 +240,23 @@ private struct SplitDividerView: View {
                 .contentShape(Rectangle())
 
             Rectangle()
-                .fill(isHovering ? Color.accentColor : Color(nsColor: .separatorColor).opacity(0.65))
-                .frame(width: isHovering ? 2 : 1)
+                .fill(isActive ? Color.accentColor : Color.primary.opacity(0.15))
+                .frame(width: isActive ? 2 : 1)
+
+            Capsule(style: .continuous)
+                .fill(isActive ? Color.accentColor : Color.primary.opacity(0.22))
+                .frame(width: isActive ? 4 : 3, height: isActive ? 34 : 24)
         }
         .frame(maxHeight: .infinity)
+        .animation(.easeOut(duration: 0.12), value: isActive)
         .onHover { hovering in
             isHovering = hovering
-            if hovering {
-                NSCursor.resizeLeftRight.push()
-            } else {
+            updateCursor()
+        }
+        .onDisappear {
+            if cursorPushed {
                 NSCursor.pop()
+                cursorPushed = false
             }
         }
         .gesture(
@@ -197,22 +265,37 @@ private struct SplitDividerView: View {
                     if dragStartX == nil {
                         dragStartX = value.startLocation.x
                         dragStartRatio = splitRatio
+                        isDragging = true
+                        updateCursor()
                     }
                     guard let startX = dragStartX, usableWidth > 0 else { return }
                     let deltaX = value.location.x - startX
-                    let minRatio = minPaneWidth / usableWidth
+                    let minRatio = min(0.5, minPaneWidth / usableWidth)
                     let maxRatio = 1.0 - minRatio
                     let newRatio = dragStartRatio + (deltaX / usableWidth)
                     splitRatio = min(max(minRatio, newRatio), maxRatio)
                 }
                 .onEnded { _ in
                     dragStartX = nil
+                    isDragging = false
+                    updateCursor()
                 }
         )
         .onTapGesture(count: 2) {
             withAnimation(.snappy(duration: 0.2)) {
                 splitRatio = 0.5
             }
+        }
+        .help("拖动调整双栏宽度，双击还原均分")
+    }
+
+    private func updateCursor() {
+        if isActive && !cursorPushed {
+            NSCursor.resizeLeftRight.push()
+            cursorPushed = true
+        } else if !isActive && cursorPushed {
+            NSCursor.pop()
+            cursorPushed = false
         }
     }
 }

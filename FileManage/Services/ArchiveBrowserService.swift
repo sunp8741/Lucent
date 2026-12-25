@@ -161,7 +161,7 @@ enum ArchiveBrowserService {
         guard !normalized.isEmpty,
               !normalized.split(separator: "/").contains("..")
         else {
-            throw ArchiveError.commandFailed("非法的压缩包条目路径。")
+            throw ArchiveError.commandFailed(String(localized: "非法的压缩包条目路径。"))
         }
 
         let fileName = URL(fileURLWithPath: normalized).lastPathComponent
@@ -172,7 +172,7 @@ enum ArchiveBrowserService {
 
         guard FileManager.default.createFile(atPath: destination.path, contents: nil, attributes: nil),
               let writeHandle = try? FileHandle(forWritingTo: destination) else {
-            throw ArchiveError.commandFailed("无法创建目标文件“\(fileName)”。")
+            throw ArchiveError.commandFailed(String(localized: "无法创建目标文件“\(fileName)”。"))
         }
 
         let process = Process()
@@ -198,7 +198,7 @@ enum ArchiveBrowserService {
             guard process.terminationStatus == 0 else {
                 try? FileManager.default.removeItem(at: destination)
                 let msg = String(data: errorData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                throw ArchiveError.commandFailed(msg.isEmpty ? "无法提取“\(fileName)”。" : msg)
+                throw ArchiveError.commandFailed(msg.isEmpty ? String(localized: "无法提取“\(fileName)”。") : msg)
             }
             return destination
         } catch {
@@ -343,7 +343,7 @@ enum ArchiveBrowserService {
 
         guard process.terminationStatus == 0 else {
             let errText = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            throw ArchiveError.commandFailed(errText.isEmpty ? "无法读取压缩包目录。" : errText)
+            throw ArchiveError.commandFailed(errText.isEmpty ? String(localized: "无法读取压缩包目录。") : errText)
         }
         return String(data: outData, encoding: .utf8) ?? String(decoding: outData, as: UTF8.self)
     }

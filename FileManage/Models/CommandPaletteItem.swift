@@ -13,12 +13,12 @@ enum CommandPaletteCategory: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .all: "全部"
-        case .frequentFolder: "高频目录"
-        case .favorite: "收藏"
-        case .workspace: "工作区"
-        case .openTab: "标签"
-        case .action: "操作"
+        case .all: String(localized: "全部")
+        case .frequentFolder: String(localized: "高频目录")
+        case .favorite: String(localized: "收藏")
+        case .workspace: String(localized: "工作区")
+        case .openTab: String(localized: "commandPalette.category.openTab", defaultValue: "标签")
+        case .action: String(localized: "操作")
         }
     }
 
@@ -99,6 +99,7 @@ struct CommandPaletteItem: Identifiable, Hashable, Sendable {
     let keywords: [String]
     let shortcutHint: String?
     let badge: String?
+    let isActive: Bool
     let isAvailable: Bool
     let supportsOpenInNewTab: Bool
     let payload: CommandPalettePayload
@@ -106,6 +107,42 @@ struct CommandPaletteItem: Identifiable, Hashable, Sendable {
     var titleMatchedRanges: [Range<String.Index>] = []
     var subtitleMatchedRanges: [Range<String.Index>] = []
     var sortScore: Double = 0
+
+    init(
+        id: String,
+        category: CommandPaletteCategory,
+        title: String,
+        subtitle: String,
+        iconName: String,
+        tint: CommandPaletteTint,
+        keywords: [String],
+        shortcutHint: String?,
+        badge: String?,
+        isActive: Bool = false,
+        isAvailable: Bool,
+        supportsOpenInNewTab: Bool,
+        payload: CommandPalettePayload,
+        titleMatchedRanges: [Range<String.Index>] = [],
+        subtitleMatchedRanges: [Range<String.Index>] = [],
+        sortScore: Double = 0
+    ) {
+        self.id = id
+        self.category = category
+        self.title = title
+        self.subtitle = subtitle
+        self.iconName = iconName
+        self.tint = tint
+        self.keywords = keywords
+        self.shortcutHint = shortcutHint
+        self.badge = badge
+        self.isActive = isActive
+        self.isAvailable = isAvailable
+        self.supportsOpenInNewTab = supportsOpenInNewTab
+        self.payload = payload
+        self.titleMatchedRanges = titleMatchedRanges
+        self.subtitleMatchedRanges = subtitleMatchedRanges
+        self.sortScore = sortScore
+    }
 }
 
 /// 面板中的展示分组。

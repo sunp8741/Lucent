@@ -253,6 +253,7 @@ final class BrowserModel {
         expandedDirectories.removeAll()
         childEntries.removeAll()
         loadingExpansions.removeAll()
+        expansionLoadGenerations.removeAll()
         var column = Column(url: target)
         if let cached {
             column.entries = Self.entriesSorted(cached.entries, by: sortDescriptor)
@@ -388,6 +389,7 @@ final class BrowserModel {
     private var loadingExpansions: Set<String> = [] {
         didSet { expansionRevision &+= 1 }
     }
+    @ObservationIgnored private var expansionLoadGenerations: [String: Int] = [:]
 
     /// 当前列的条目加上所有展开节点的子项，按展开顺序扁平化。
     var visibleRows: [VisibleRow] {
@@ -464,9 +466,11 @@ final class BrowserModel {
 
     func toggleExpanded(_ url: URL) {
         let target = url.standardizedFileURL
-        let targetPath = target.path
+        let targetPath = target.canonicalFilePath
         if expandedDirectories.contains(target) {
             expandedDirectories.remove(target)
+            expansionLoadGenerations[targetPath, default: 0] += 1
+            loadingExpansions.remove(targetPath)
             return
         }
         expandedDirectories.insert(target)
@@ -476,11 +480,14 @@ final class BrowserModel {
         if childEntries[targetPath] == nil {
             loadingExpansions.insert(targetPath)
         }
+        expansionLoadGenerations[targetPath, default: 0] += 1
+        let generation = expansionLoadGenerations[targetPath]
         let loader = loader
         loader.invalidate(target)
         Task { [weak self] in
             let result = await loader.entries(for: target)
             guard let self else { return }
+            guard self.expansionLoadGenerations[targetPath] == generation else { return }
             self.loadingExpansions.remove(targetPath)
             guard self.expandedDirectories.contains(target) else { return }
             switch result {
@@ -490,6 +497,7 @@ final class BrowserModel {
             case .failure:
                 self.childEntries.removeValue(forKey: targetPath)
                 self.expandedDirectories.remove(target)
+                self.pruneSelectionToVisibleEntries()
             }
         }
     }
@@ -499,7 +507,7 @@ final class BrowserModel {
         targetEntries(for: entry, in: column).map(\.url)
     }
 
-    /// 展开子树变化后，把已不存在的条目从选中集合里剔除。
+    /// 展开子树变化后，把已不存在或已不可见的条目从选中集合里剔除。
     private func pruneSelectionToVisibleEntries() {
         guard let index = columns.firstIndex(where: { $0.id == activeColumnID }) else { return }
         let selection = columns[index].selection
@@ -519,17 +527,28 @@ final class BrowserModel {
         }
     }
 
-    /// 丢弃并以最新内容重新读取以 `url` 为根的展开子树。
+    private func isSameOrDescendant(_ url: URL, of root: URL) -> Bool {
+        let path = url.standardizedFileURL.path
+        let rootPath = root.standardizedFileURL.path
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        return path == rootPath || path.hasPrefix(prefix)
+    }
+
+    /// 重新读取以 `url` 为根的展开子树，已展开节点在重读完成前保留现有子项。
     func reloadExpandedSubtree(_ url: URL) {
         let targetPath = url.canonicalFilePath
         let prefix = targetPath == "/" ? "/" : targetPath + "/"
         let matchesSubtree: (String) -> Bool = { path in
             path == targetPath || path.hasPrefix(prefix)
         }
-        let affected = childEntries.keys.filter(matchesSubtree)
-        for key in affected { childEntries.removeValue(forKey: key) }
-
         let matching = expandedDirectories.filter { matchesSubtree($0.canonicalFilePath) }
+        let matchingPaths = Set(matching.map(\.canonicalFilePath))
+        // 仅清理已折叠的缓存子树；保留正在展开的子项，避免瞬态退化为 loading 行触发列表回写空选区。
+        let staleCollapsed = childEntries.keys.filter {
+            matchesSubtree($0) && !matchingPaths.contains($0)
+        }
+        for key in staleCollapsed { childEntries.removeValue(forKey: key) }
+
         guard !matching.isEmpty else { return }
 
         let loader = loader
@@ -537,10 +556,15 @@ final class BrowserModel {
             let dirPath = directory.canonicalFilePath
             // 目录可能已被删除或改动，必须绕过缓存重新读盘。
             loader.invalidate(directory)
-            loadingExpansions.insert(dirPath)
+            if childEntries[dirPath] == nil {
+                loadingExpansions.insert(dirPath)
+            }
+            expansionLoadGenerations[dirPath, default: 0] += 1
+            let generation = expansionLoadGenerations[dirPath]
             Task { [weak self] in
                 let result = await loader.entries(for: directory)
                 guard let self else { return }
+                guard self.expansionLoadGenerations[dirPath] == generation else { return }
                 self.loadingExpansions.remove(dirPath)
                 guard self.expandedDirectories.contains(directory) else { return }
                 switch result {
@@ -550,6 +574,7 @@ final class BrowserModel {
                 case .failure:
                     self.childEntries.removeValue(forKey: dirPath)
                     self.expandedDirectories.remove(directory)
+                    self.pruneSelectionToVisibleEntries()
                 }
             }
         }
@@ -629,12 +654,23 @@ final class BrowserModel {
         }
     }
 
-    /// 用户在某列中选择了一项或多项：更新选择、截断更深列，并在只选中一个目录时展开下一列。
+    /// 用户在某列中选择了一项或多项（或传空集合清空已有选择）：更新选择、截断更深列，并在只选中一个目录时展开下一列。
     func updateSelection(_ selection: Set<URL>, in columnID: UUID) {
         guard let index = columns.firstIndex(where: { $0.id == columnID }) else { return }
 
-        // 忽略空集合：List 在数据刷新/失焦时会回写空值，但访达式浏览不需要“点空白清空选中”。
-        guard !selection.isEmpty else { return }
+        if selection.isEmpty {
+            // 对原本就为空的列忽略空集合回写，避免无意义的状态变更。
+            guard !columns[index].selection.isEmpty else { return }
+            columns[index].selection = []
+            if columns.count > index + 1 {
+                columns.removeSubrange((index + 1)...)
+            }
+            // 仅当原活动列已失效（如被截断移除）时才回切到当前列，避免非活动列清空选区抢占 activeColumnID。
+            if activeColumnID == nil || !columns.contains(where: { $0.id == activeColumnID }) {
+                setActiveColumn(columnID)
+            }
+            return
+        }
 
         setActiveColumn(columnID)
 

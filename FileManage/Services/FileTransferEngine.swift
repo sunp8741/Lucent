@@ -214,7 +214,7 @@ enum FileTransferEngine {
 
             // 严禁把文件夹复制或移动到自身或其任意子目录。
             if isPlainDirectory(source) && isSelfOrDescendant(source: source, destinationDirectory: destDir) {
-                outcome.failures.append("不能将“\(name)”放入其自身或子文件夹中")
+                outcome.failures.append(String(localized: "不能将“\(name)”放入其自身或子文件夹中"))
                 state.completedItems += 1
                 state.emit(currentItemName: name, force: true)
                 continue
@@ -242,7 +242,7 @@ enum FileTransferEngine {
                 outcome.cancelled = true
                 return outcome
             } catch {
-                outcome.failures.append("“\(name)”：\(error.localizedDescription)")
+                outcome.failures.append(String(localized: "“\(name)”：\(error.localizedDescription)"))
             }
         }
 
@@ -285,7 +285,7 @@ enum FileTransferEngine {
 
         var errorDescription: String? {
             switch self {
-            case .sizeMismatch(let name): "“\(name)”校验失败，复制大小与源文件不一致。"
+            case .sizeMismatch(let name): String(localized: "“\(name)”校验失败，复制大小与源文件不一致。")
             }
         }
     }
@@ -410,7 +410,7 @@ enum FileTransferEngine {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                outcome.failures.append("“\(child.lastPathComponent)”：\(error.localizedDescription)")
+                outcome.failures.append(String(localized: "“\(child.lastPathComponent)”：\(error.localizedDescription)"))
             }
         }
 
@@ -606,7 +606,7 @@ enum FileTransferEngine {
         return (values?.isDirectory ?? false) && !(values?.isSymbolicLink ?? false)
     }
 
-    private static func isPlainDirectory(_ url: URL) -> Bool {
+    static func isPlainDirectory(_ url: URL) -> Bool {
         let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey])
         return (values?.isDirectory ?? false)
             && !(values?.isPackage ?? false)

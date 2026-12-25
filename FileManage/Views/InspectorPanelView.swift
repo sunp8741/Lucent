@@ -5,6 +5,15 @@ import SwiftUI
 /// 展示缩略图、Finder 彩色标签读写、基础元数据、文件夹递归大小、图片尺寸、POSIX 权限与 SHA-256 校验和。
 struct InspectorPanelView: View {
     @Environment(AppState.self) private var app
+    var isCompactWidth: Bool = false
+
+    private var panelWidth: CGFloat { isCompactWidth ? 252 : 268 }
+    private var contentPadding: CGFloat { isCompactWidth ? 12 : 14 }
+
+    private struct InspectorTaskKey: Equatable {
+        let url: URL
+        let revision: Int
+    }
 
     @State private var metadata: FileInspectorMetadata?
     @State private var thumbnail: NSImage?
@@ -37,10 +46,11 @@ struct InspectorPanelView: View {
                 singleItemView
             }
         }
-        .frame(width: 268)
+        .frame(width: panelWidth)
         .frame(maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
-        .task(id: targetURL) {
+        .clipped()
+        .task(id: InspectorTaskKey(url: targetURL, revision: app.fileContentRevision)) {
             guard selectedEntries.count <= 1 else { return }
             await reloadSingleItem(url: targetURL)
         }
@@ -50,7 +60,7 @@ struct InspectorPanelView: View {
 
     private var panelHeader: some View {
         HStack {
-            Text(selectedEntries.count > 1 ? "多项简介" : "简介")
+            Text(selectedEntries.count > 1 ? String(localized: "多项简介") : String(localized: "简介"))
                 .font(.subheadline.weight(.semibold))
             Spacer()
             Button {
@@ -87,7 +97,7 @@ struct InspectorPanelView: View {
                     checksumSection(url: metadata.url)
                 }
             }
-            .padding(14)
+            .padding(contentPadding)
         }
     }
 
@@ -127,7 +137,7 @@ struct InspectorPanelView: View {
                     .monospacedDigit()
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: isCompactWidth ? 4 : 6) {
                 if let entry = selectedEntries.first {
                     quickButton("快速查看", systemImage: "eye") {
                         app.actions.preview(entry)
@@ -150,7 +160,7 @@ struct InspectorPanelView: View {
         }
     }
 
-    private func quickButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+    private func quickButton(_ title: LocalizedStringKey, systemImage: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: systemImage)
                 .font(.caption)
@@ -163,9 +173,9 @@ struct InspectorPanelView: View {
     private func subtitleText(for metadata: FileInspectorMetadata) -> String {
         if metadata.isDirectory && !metadata.isPackage {
             if let folderSummary {
-                return "\(metadata.kind) · \(folderSummary.itemCount) 项 · \(formatByteCount(folderSummary.totalBytes))"
+                return String(localized: "\(metadata.kind) · \(folderSummary.itemCount) 项 · \(formatByteCount(folderSummary.totalBytes))")
             }
-            return isCalculatingFolderSize ? "\(metadata.kind) · 正在计算…" : metadata.kind
+            return isCalculatingFolderSize ? String(localized: "\(metadata.kind) · 正在计算…") : metadata.kind
         }
         if let size = metadata.fileSize {
             return "\(metadata.kind) · \(formatByteCount(size))"
@@ -201,7 +211,7 @@ struct InspectorPanelView: View {
                         .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help(isSelected ? "移除“\(tag.name)”标签" : "添加“\(tag.name)”标签")
+                    .help(isSelected ? String(localized: "移除“\(tag.name)”标签") : String(localized: "添加“\(tag.name)”标签"))
                 }
             }
 
@@ -232,7 +242,7 @@ struct InspectorPanelView: View {
 
                 if metadata.isDirectory && !metadata.isPackage {
                     if let folderSummary {
-                        infoRow("大小", value: "\(formatByteCount(folderSummary.totalBytes))（\(folderSummary.itemCount) 项）")
+                        infoRow("大小", value: String(localized: "\(formatByteCount(folderSummary.totalBytes))（\(folderSummary.itemCount) 项）"))
                     } else if isCalculatingFolderSize {
                         HStack {
                             Text("大小")
@@ -246,7 +256,7 @@ struct InspectorPanelView: View {
                         }
                     }
                 } else if let size = metadata.fileSize {
-                    infoRow("大小", value: "\(formatByteCount(size))（\(size.formatted()) 字节）")
+                    infoRow("大小", value: String(localized: "\(formatByteCount(size))（\(size) 字节）"))
                 }
 
                 if let dims = metadata.formattedDimensions {
@@ -272,7 +282,7 @@ struct InspectorPanelView: View {
         }
     }
 
-    private func infoRow(_ label: String, value: String, monospaced: Bool = false) -> some View {
+    private func infoRow(_ label: LocalizedStringKey, value: String, monospaced: Bool = false) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Text(label)
                 .font(.caption)
@@ -297,7 +307,7 @@ struct InspectorPanelView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 if let sha256 {
-                    Button(copiedHash ? "已拷贝" : "拷贝") {
+                    Button(copiedHash ? String(localized: "已拷贝") : String(localized: "拷贝")) {
                         let pb = NSPasteboard.general
                         pb.clearContents()
                         pb.setString(sha256, forType: .string)
@@ -320,7 +330,7 @@ struct InspectorPanelView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             } else if isCalculatingHash {
-                HStack(spacing: 6) {
+                HStack(spacing: isCompactWidth ? 4 : 6) {
                     ProgressView().controlSize(.mini)
                     Text("正在计算 SHA-256…")
                         .font(.caption)
@@ -363,8 +373,8 @@ struct InspectorPanelView: View {
                     .monospacedDigit()
 
                 VStack(alignment: .leading, spacing: 6) {
-                    infoRow("文件数", value: "\(fileCount) 个")
-                    infoRow("文件夹", value: "\(dirCount) 个")
+                    infoRow("文件数", value: String(localized: "\(fileCount) 个"))
+                    infoRow("文件夹数", value: String(localized: "\(dirCount) 个"))
                     if totalFileBytes > 0 {
                         infoRow("文件总计", value: formatByteCount(totalFileBytes))
                     }
@@ -392,7 +402,7 @@ struct InspectorPanelView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             }
-            .padding(14)
+            .padding(contentPadding)
         }
     }
 
@@ -437,7 +447,7 @@ struct InspectorPanelView: View {
             activeTags = updated
             app.browser.refreshDirectory(targetURL.deletingLastPathComponent())
         } catch {
-            app.errorMessage = "无法更新标签：\(error.localizedDescription)"
+            app.errorMessage = String(localized: "无法更新标签：\(error.localizedDescription)")
         }
     }
 
@@ -451,7 +461,7 @@ struct InspectorPanelView: View {
                 sha256 = hash
             } catch {
                 if !(error is CancellationError) {
-                    app.errorMessage = "无法计算校验和：\(error.localizedDescription)"
+                    app.errorMessage = String(localized: "无法计算校验和：\(error.localizedDescription)")
                 }
             }
             isCalculatingHash = false

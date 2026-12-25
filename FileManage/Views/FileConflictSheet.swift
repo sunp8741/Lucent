@@ -78,7 +78,7 @@ struct FileConflictSheet: View {
     }
 
     private func fileCard(
-        title: String,
+        title: LocalizedStringKey,
         url: URL,
         isDirectory: Bool,
         size: Int64?,
@@ -112,7 +112,7 @@ struct FileConflictSheet: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 3) {
-                Text("大小：\(isDirectory ? "文件夹" : formattedSize(size))")
+                Text("大小：\(isDirectory ? String(localized: "文件夹") : formattedSize(size))")
                 Text("修改日期：\(listDateText(date))")
             }
             .font(.caption)

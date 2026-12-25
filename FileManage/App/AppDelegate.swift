@@ -3,7 +3,12 @@ import AppKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        StatusBarController.shared.start()
         PerfBenchRunner.startIfNeeded()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        StatusBarController.shared.stop()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -18,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
-        let item = NSMenuItem(title: "新建窗口", action: #selector(newWindow), keyEquivalent: "")
+        let item = NSMenuItem(title: String(localized: "新建窗口"), action: #selector(newWindow), keyEquivalent: "")
         item.target = self
         menu.addItem(item)
         return menu

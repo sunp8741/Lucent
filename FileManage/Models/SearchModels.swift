@@ -24,9 +24,9 @@ enum SearchEngineMode: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .auto: "智能"
-        case .spotlight: "Spotlight 索引"
-        case .filesystem: "实时扫描"
+        case .auto: String(localized: "智能")
+        case .spotlight: String(localized: "Spotlight 索引")
+        case .filesystem: String(localized: "实时扫描")
         }
     }
 }
@@ -41,7 +41,7 @@ enum SearchSizeFilter: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .any: "不限大小"
+        case .any: String(localized: "不限大小")
         case .under1MB: "< 1 MB"
         case .between1And100MB: "1 ~ 100 MB"
         case .over100MB: "> 100 MB"
@@ -75,11 +75,11 @@ enum SearchDateFilter: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .any: "不限时间"
-        case .today: "今天"
-        case .last7Days: "近 7 天"
-        case .last30Days: "近 30 天"
-        case .lastYear: "近 1 年"
+        case .any: String(localized: "不限时间")
+        case .today: String(localized: "今天")
+        case .last7Days: String(localized: "近 7 天")
+        case .last30Days: String(localized: "近 30 天")
+        case .lastYear: String(localized: "近 1 年")
         }
     }
 
@@ -117,14 +117,14 @@ enum SearchKindFilter: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .all: "全部"
-        case .folders: "文件夹"
-        case .images: "图片"
-        case .documents: "文档"
-        case .audio: "音频"
-        case .video: "视频"
-        case .archives: "压缩包"
-        case .code: "代码"
+        case .all: String(localized: "全部")
+        case .folders: String(localized: "search.kind.folders", defaultValue: "文件夹")
+        case .images: String(localized: "图片")
+        case .documents: String(localized: "文档")
+        case .audio: String(localized: "音频")
+        case .video: String(localized: "视频")
+        case .archives: String(localized: "压缩包")
+        case .code: String(localized: "代码")
         }
     }
 

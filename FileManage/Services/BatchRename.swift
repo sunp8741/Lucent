@@ -9,9 +9,9 @@ enum BatchRenameMode: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .replace: "查找替换"
-        case .affix: "添加前后缀"
-        case .numbering: "按序号编号"
+        case .replace: String(localized: "查找替换")
+        case .affix: String(localized: "添加前后缀")
+        case .numbering: String(localized: "按序号编号")
         }
     }
 }
@@ -23,7 +23,7 @@ struct BatchRenameRule: Equatable, Sendable {
     var replaceWith: String = ""
     var prefix: String = ""
     var suffix: String = ""
-    var numberBaseName: String = "文件"
+    var numberBaseName: String = String(localized: "文件")
     var startNumber: Int = 1
     var numberPadding: Int = 2
 
@@ -59,10 +59,10 @@ enum BatchRenameError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .emptyName(let name): "“\(name)”的新名称为空。"
-        case .invalidName(let name): "新名称“\(name)”不能包含“/”。"
-        case .duplicateName(let name): "多个项目会被重命名为“\(name)”，请调整规则。"
-        case .nameExists(let name): "名称“\(name)”已存在。"
+        case .emptyName(let name): String(localized: "“\(name)”的新名称为空。")
+        case .invalidName(let name): String(localized: "新名称“\(name)”不能包含“/”。")
+        case .duplicateName(let name): String(localized: "多个项目会被重命名为“\(name)”，请调整规则。")
+        case .nameExists(let name): String(localized: "名称“\(name)”已存在。")
         }
     }
 }

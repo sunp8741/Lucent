@@ -61,7 +61,7 @@ final class SearchWindowController: NSWindowController, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "搜索"
+        window.title = String(localized: "搜索")
         window.minSize = NSSize(width: 680, height: 420)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
@@ -76,7 +76,8 @@ final class SearchWindowController: NSWindowController, NSWindowDelegate {
                 appState: appState,
                 openFolder: { [weak self] url in self?.navigateToFolder(url) },
                 close: { [weak self] in self?.close() },
-                togglePreview: { [weak self] urls in self?.togglePreview(urls) }
+                togglePreview: { [weak self] urls in self?.togglePreview(urls) },
+                anchorWindow: { [weak self] in self?.window }
             )
         )
     }
@@ -101,7 +102,7 @@ final class SearchWindowController: NSWindowController, NSWindowDelegate {
 
     /// 双击搜索结果里的文件夹：主窗口跳转过去并关闭搜索窗口。
     private func navigateToFolder(_ url: URL) {
-        appState.browser.navigate(to: url)
+        appState.navigateToFolder(url)
         close()
         if let hostWindow {
             NSApp.activate(ignoringOtherApps: true)

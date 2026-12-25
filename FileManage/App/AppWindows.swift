@@ -1,6 +1,14 @@
 import AppKit
 import SwiftUI
 
+/// 弱引用持有 NSWindow，避免 SwiftUI @State 与 WindowReader 闭包形成自环泄漏。
+@MainActor
+final class WeakWindowRef {
+    weak var window: NSWindow?
+}
+
+typealias WeakWindowBox = WeakWindowRef
+
 /// 记录每个主窗口对应的 AppState，负责把外部打开请求送给正确的窗口；
 /// 没有可用窗口时先新建一个窗口，再投递请求。
 @MainActor
@@ -14,12 +22,15 @@ final class AppWindows {
     }
 
     private var entries: [Entry] = []
+    private weak var settingsWindow: NSWindow?
     private var pendingURL: URL?
     private var lastRequest: (url: URL, time: Date)?
     private var closeObserver: NSObjectProtocol?
 
     /// 由窗口内的视图注册，用于在没有窗口时重新打开窗口。
     var openNewWindow: (() -> Void)?
+    /// 由窗口内的视图注册，用于从窗口外（如状态栏面板）打开设置窗口。
+    var openSettingsWindow: (() -> Void)?
 
     private init() {
         closeObserver = NotificationCenter.default.addObserver(
@@ -49,7 +60,10 @@ final class AppWindows {
     }
 
     private var liveEntries: [Entry] {
-        entries.filter { $0.window != nil && $0.appState != nil }
+        entries.filter {
+            guard let window = $0.window, $0.appState != nil else { return false }
+            return window.isVisible || window.isMiniaturized
+        }
     }
 
     func register(window: NSWindow, appState: AppState) {
@@ -65,6 +79,15 @@ final class AppWindows {
         }
     }
 
+    func unregister(window: NSWindow) {
+        entries.removeAll { $0.window == nil || $0.appState == nil || $0.window === window }
+    }
+
+    func registerSettingsWindow(_ window: NSWindow) {
+        // SwiftUI Settings 窗口关闭后通常仅隐藏复用，保留弱引用随窗口销毁自然释放。
+        settingsWindow = window
+    }
+
     func handleExternalOpen(_ urls: [URL], from window: NSWindow? = nil) {
         guard let url = urls.first else { return }
 
@@ -74,8 +97,11 @@ final class AppWindows {
         }
         lastRequest = (url, Date())
 
-        if let appState = appState(for: window) {
-            appState.handleExternalOpen([url], in: window)
+        if let match = entry(for: window), let appState = match.appState {
+            if let targetWindow = match.window, targetWindow.isMiniaturized {
+                targetWindow.deminiaturize(nil)
+            }
+            appState.handleExternalOpen([url], in: match.window)
             return
         }
 
@@ -86,24 +112,70 @@ final class AppWindows {
     }
 
     func appState(for window: NSWindow?) -> AppState? {
+        entry(for: window)?.appState
+    }
+
+    func window(for appState: AppState) -> NSWindow? {
+        liveEntries.first { $0.appState === appState }?.window
+    }
+
+    func openMainWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        if let target = entry(for: nil)?.window {
+            if target.isMiniaturized {
+                target.deminiaturize(nil)
+            }
+            target.makeKeyAndOrderFront(nil)
+            return
+        }
+        openNewWindow?()
+    }
+
+    func openInMainWindow(_ url: URL) {
+        if let match = entry(for: nil), let targetWindow = match.window, let appState = match.appState {
+            if targetWindow.isMiniaturized {
+                targetWindow.deminiaturize(nil)
+            }
+            appState.handleExternalOpen([url], in: targetWindow)
+            return
+        }
+        handleExternalOpen([url])
+    }
+
+    func openSettings(section: SettingsSection? = nil) {
+        if let section {
+            SettingsRouter.shared.selectedSection = section
+        }
+        NSApp.activate(ignoringOtherApps: true)
+
+        if let settingsWindow, settingsWindow.isVisible || settingsWindow.isMiniaturized {
+            if settingsWindow.isMiniaturized {
+                settingsWindow.deminiaturize(nil)
+            }
+            settingsWindow.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        if let openSettingsWindow {
+            openSettingsWindow()
+        } else {
+            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        }
+    }
+
+    private func entry(for window: NSWindow?) -> Entry? {
         let live = liveEntries
         if let window, let match = live.first(where: { $0.window === window }) {
-            return match.appState
+            return match
         }
         if let key = NSApp.keyWindow, let match = live.first(where: { $0.window === key }) {
-            return match.appState
+            return match
         }
         if let main = NSApp.mainWindow, let match = live.first(where: { $0.window === main }) {
-            return match.appState
+            return match
         }
-        return live.last?.appState
+        return live.last
     }
-}
-
-/// 弱持有 NSWindow，避免 SwiftUI @State 与 WindowReader 闭包形成自环泄漏。
-@MainActor
-final class WeakWindowBox {
-    weak var window: NSWindow?
 }
 
 /// 把 SwiftUI 视图所在的 NSWindow 交给调用方。

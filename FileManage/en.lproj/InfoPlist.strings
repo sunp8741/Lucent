@@ -1,0 +1,4 @@
+"CFBundleName" = "File Manager";
+"CFBundleDisplayName" = "File Manager";
+"NSAppleEventsUsageDescription" = "Used to show Get Info for selected files in Finder.";
+"NSLocalNetworkUsageDescription" = "Used to discover SMB, WebDAV, and FTP file servers on your local network in Connect to Server.";

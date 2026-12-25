@@ -14,11 +14,11 @@ final class FileTransferManager {
 
         var title: String {
             switch self {
-            case .copy: "拷贝"
-            case .move: "移动"
-            case .compress: "压缩"
-            case .extract: "解压"
-            case .delete: "删除"
+            case .copy: String(localized: "拷贝")
+            case .move: String(localized: "移动")
+            case .compress: String(localized: "压缩")
+            case .extract: String(localized: "解压")
+            case .delete: String(localized: "删除")
             }
         }
 
@@ -163,7 +163,7 @@ final class FileTransferManager {
         else { return }
 
         tasks[index].state = .cancelled
-        tasks[index].currentItemName = "正在取消…"
+        tasks[index].currentItemName = String(localized: "正在取消…")
         let workTask = tasks[index].workTask
         tasks[index].workTask = nil
         conflictResolver.cancel(taskID: id)

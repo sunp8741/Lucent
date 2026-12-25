@@ -31,17 +31,17 @@ enum ServerAddressError: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         switch self {
         case .empty:
-            "请输入服务器地址。"
+            String(localized: "请输入服务器地址。")
         case .missingScheme:
-            "请填写协议前缀，例如 smb://、http://、https://、webdav:// 或 ftp://。"
+            String(localized: "请填写协议前缀，例如 smb://、http://、https://、webdav:// 或 ftp://。")
         case .unsupportedScheme(let scheme):
-            "不支持的协议“\(scheme)://”，仅支持 SMB、WebDAV 和 FTP。"
+            String(localized: "不支持的协议“\(scheme)://”，仅支持 SMB、WebDAV 和 FTP。")
         case .missingHost:
-            "服务器地址缺少主机名或 IP 地址。"
+            String(localized: "服务器地址缺少主机名或 IP 地址。")
         case .invalidPort:
-            "端口号无效，请输入 1 到 65535 之间的数字。"
+            String(localized: "端口号无效，请输入 1 到 65535 之间的数字。")
         case .invalidFormat:
-            "服务器地址格式无效，请检查后重试。"
+            String(localized: "服务器地址格式无效，请检查后重试。")
         }
     }
 }

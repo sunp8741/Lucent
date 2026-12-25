@@ -192,7 +192,7 @@ enum PreviewLoader {
         }
 
         if data.isEmpty {
-            return TextPreviewContent(text: "（空文件）", isMonospaced: true, isTruncated: false)
+            return TextPreviewContent(text: String(localized: "（空文件）"), isMonospaced: true, isTruncated: false)
         }
 
         if ext == "plist",

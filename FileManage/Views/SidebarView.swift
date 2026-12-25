@@ -10,6 +10,9 @@ struct SidebarView: View {
     @FocusState private var isListFocused: Bool
     @State private var isFavoritesTargeted = false
     let onOpen: (URL) -> Void
+    var releaseSpaceBytes: Int64 = 0
+    var isReleaseSpaceScanning: Bool = false
+    var onOpenSpecialView: (SpecialView) -> Void = { _ in }
     var onEjectVolume: (LocationsProvider.Volume) -> Void = { _ in }
     var onEmptyTrash: () -> Void = {}
     var onApplyWorkspace: (WorkspacePreset) -> Void = { _ in }
@@ -74,7 +77,7 @@ struct SidebarView: View {
             }
 
             if !cloudLocations.isEmpty || !volumes.isEmpty || showsTrash {
-                Section("位置") {
+                Section {
                     ForEach(cloudLocations) { location in
                         sidebarRow(
                             title: location.title,
@@ -104,7 +107,13 @@ struct SidebarView: View {
                             }
                         }
                     }
+                } header: {
+                    Text(String(localized: "sidebar.section.locations", defaultValue: "位置"))
                 }
+            }
+
+            Section("工具") {
+                releaseSpaceRow
             }
 
             Section {
@@ -129,7 +138,7 @@ struct SidebarView: View {
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                 Spacer(minLength: 4)
-                                Text("\(workspace.tabs.count)")
+                                Text(verbatim: "\(workspace.tabs.count)")
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.tertiary)
                             }
@@ -193,9 +202,41 @@ struct SidebarView: View {
         .focused($isListFocused)
         .navigationTitle("文件管理器")
         .onChange(of: selection) { _, newValue in
-            guard let newValue, let url = url(for: newValue) else { return }
+            guard let newValue else { return }
+            if newValue == SpecialView.releaseSpace.sidebarSelectionID {
+                onOpenSpecialView(.releaseSpace)
+                return
+            }
+            guard let url = url(for: newValue) else { return }
             onOpen(url)
         }
+    }
+
+    private var releaseSpaceRow: some View {
+        let tag = SpecialView.releaseSpace.sidebarSelectionID
+        let emphasized = selection == tag && isListFocused && appearsActive
+
+        return HStack(spacing: 6) {
+            Label("释放空间", systemImage: "gauge.with.dots.needle.33percent")
+                .foregroundStyle(Color.rowText(emphasized: emphasized))
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if isReleaseSpaceScanning {
+                ProgressView()
+                    .controlSize(.mini)
+            } else if releaseSpaceBytes > 0 {
+                Text(formatByteCount(releaseSpaceBytes))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(emphasized ? Color.white.opacity(0.85) : Color.secondary)
+            }
+        }
+        .tag(tag)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                onOpenSpecialView(.releaseSpace)
+            }
+        )
     }
 
     private func sidebarRow(title: String, symbolName: String, tag: String, url: URL) -> some View {
@@ -241,7 +282,7 @@ struct SidebarView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(volume.isNetwork ? "断开连接“\(volume.name)”" : "推出“\(volume.name)”")
+                .help(volume.isNetwork ? String(localized: "断开连接“\(volume.name)”") : String(localized: "推出“\(volume.name)”"))
             }
         }
         .tag(volume.id)
@@ -251,7 +292,7 @@ struct SidebarView: View {
             }
             if volume.isEjectable {
                 Divider()
-                Button(volume.isNetwork ? "断开连接" : "推出") {
+                Button(volume.isNetwork ? String(localized: "断开连接") : String(localized: "推出")) {
                     onEjectVolume(volume)
                 }
             }

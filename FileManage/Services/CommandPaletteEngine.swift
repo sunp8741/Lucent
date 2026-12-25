@@ -89,7 +89,7 @@ enum CommandPaletteEngine {
             if !tabs.isEmpty {
                 sections.append(CommandPaletteSection(
                     id: "section.openTab",
-                    title: "已打开标签",
+                    title: String(localized: "已打开标签"),
                     category: .openTab,
                     items: tabs
                 ))
@@ -114,7 +114,7 @@ enum CommandPaletteEngine {
             if !frequent.isEmpty {
                 sections.append(CommandPaletteSection(
                     id: "section.frequentFolder",
-                    title: "高频目录",
+                    title: String(localized: "高频目录"),
                     category: .frequentFolder,
                     items: frequent
                 ))
@@ -133,7 +133,7 @@ enum CommandPaletteEngine {
             if !dedupedFavorites.isEmpty {
                 sections.append(CommandPaletteSection(
                     id: "section.favorite",
-                    title: "收藏",
+                    title: String(localized: "收藏"),
                     category: .favorite,
                     items: dedupedFavorites
                 ))
@@ -143,7 +143,7 @@ enum CommandPaletteEngine {
             if !workspaces.isEmpty {
                 sections.append(CommandPaletteSection(
                     id: "section.workspace",
-                    title: "工作区",
+                    title: String(localized: "工作区"),
                     category: .workspace,
                     items: workspaces
                 ))
@@ -153,7 +153,7 @@ enum CommandPaletteEngine {
             if !featuredActions.isEmpty {
                 sections.append(CommandPaletteSection(
                     id: "section.action",
-                    title: "常用操作",
+                    title: String(localized: "常用操作"),
                     category: .action,
                     items: featuredActions
                 ))
@@ -165,7 +165,7 @@ enum CommandPaletteEngine {
             let items = buildOpenTabItems(from: snapshot, preferNonActiveFirst: true)
             return items.isEmpty ? [] : [CommandPaletteSection(
                 id: "section.openTab",
-                title: "已打开标签",
+                title: String(localized: "已打开标签"),
                 category: .openTab,
                 items: items
             )]
@@ -174,7 +174,7 @@ enum CommandPaletteEngine {
             let items = buildFrequentFolderItems(from: snapshot, now: now, favoriteOverlayByPath: [:])
             return items.isEmpty ? [] : [CommandPaletteSection(
                 id: "section.frequentFolder",
-                title: "高频目录",
+                title: String(localized: "高频目录"),
                 category: .frequentFolder,
                 items: items
             )]
@@ -183,7 +183,7 @@ enum CommandPaletteEngine {
             let items = buildFavoriteItems(from: snapshot)
             return items.isEmpty ? [] : [CommandPaletteSection(
                 id: "section.favorite",
-                title: "收藏",
+                title: String(localized: "收藏"),
                 category: .favorite,
                 items: items
             )]
@@ -192,7 +192,7 @@ enum CommandPaletteEngine {
             let items = buildWorkspaceItems(from: snapshot)
             return items.isEmpty ? [] : [CommandPaletteSection(
                 id: "section.workspace",
-                title: "工作区",
+                title: String(localized: "工作区"),
                 category: .workspace,
                 items: items
             )]
@@ -201,7 +201,7 @@ enum CommandPaletteEngine {
             let items = buildAllActionItems(from: snapshot)
             return items.isEmpty ? [] : [CommandPaletteSection(
                 id: "section.action",
-                title: "常用操作",
+                title: String(localized: "常用操作"),
                 category: .action,
                 items: items
             )]
@@ -257,7 +257,7 @@ enum CommandPaletteEngine {
         return [
             CommandPaletteSection(
                 id: "section.search",
-                title: effectiveCategory == .all ? "最佳匹配" : effectiveCategory.title,
+                title: effectiveCategory == .all ? String(localized: "最佳匹配") : effectiveCategory.title,
                 category: effectiveCategory,
                 items: matched
             )
@@ -280,11 +280,10 @@ enum CommandPaletteEngine {
 
         if effectiveCategory == .all || effectiveCategory == .openTab {
             for item in buildOpenTabItems(from: snapshot, preferNonActiveFirst: true) {
-                let isActive = item.badge == "当前"
                 list.append(Candidate(
                     item: item,
                     frecencyScore: 0,
-                    categoryPriority: isActive ? 6.0 : 16.0
+                    categoryPriority: item.isActive ? 6.0 : 16.0
                 ))
             }
         }
@@ -450,9 +449,9 @@ enum CommandPaletteEngine {
             let subtitle: String
             if tab.isDualPane {
                 if let right = tab.secondaryTitle, !right.isEmpty {
-                    subtitle = "\(abbreviated) · 双栏 (\(right))"
+                    subtitle = String(localized: "\(abbreviated) · 双栏 (\(right))")
                 } else {
-                    subtitle = "\(abbreviated) · 双栏"
+                    subtitle = String(localized: "\(abbreviated) · 双栏")
                 }
             } else {
                 subtitle = abbreviated
@@ -467,7 +466,8 @@ enum CommandPaletteEngine {
                 tint: .cyan,
                 keywords: ["tab", "标签", "标签页", tab.path],
                 shortcutHint: nil,
-                badge: tab.isActive ? "当前" : nil,
+                badge: tab.isActive ? String(localized: "当前") : nil,
+                isActive: tab.isActive,
                 isAvailable: true,
                 supportsOpenInNewTab: false,
                 payload: .switchTab(tab.id)
@@ -498,11 +498,11 @@ enum CommandPaletteEngine {
 
             let badge: String?
             if !exists {
-                badge = "路径不存在"
+                badge = String(localized: "路径不存在")
             } else if fav != nil {
-                badge = "收藏"
+                badge = String(localized: "收藏")
             } else if record.visitCount >= 2 {
-                badge = "\(record.visitCount) 次"
+                badge = String(localized: "\(record.visitCount) 次")
             } else {
                 badge = nil
             }
@@ -540,7 +540,7 @@ enum CommandPaletteEngine {
                 tint: exists ? .amber : .secondary,
                 keywords: ["favorite", "star", "收藏", standardized],
                 shortcutHint: nil,
-                badge: exists ? "收藏" : "路径不存在",
+                badge: exists ? String(localized: "收藏") : String(localized: "路径不存在"),
                 isAvailable: exists,
                 supportsOpenInNewTab: true,
                 payload: .openFolder(URL(fileURLWithPath: standardized, isDirectory: true))
@@ -554,7 +554,7 @@ enum CommandPaletteEngine {
                 id: "workspace:\(preset.id.uuidString)",
                 category: .workspace,
                 title: preset.name,
-                subtitle: "\(preset.summaryText) · 替换当前标签",
+                subtitle: String(localized: "\(preset.summaryText) · 替换当前标签"),
                 iconName: "rectangle.stack.fill",
                 tint: .purple,
                 keywords: ["workspace", "preset", "工作区", "布局"],
@@ -594,16 +594,16 @@ enum CommandPaletteEngine {
         return [
             actionItem(
                 .newTab,
-                title: "新建标签页",
-                subtitle: "在当前窗口新建一个浏览标签",
+                title: String(localized: "新建标签页"),
+                subtitle: String(localized: "在当前窗口新建一个浏览标签"),
                 icon: "plus.square.on.square",
                 shortcut: "⌘T",
                 keywords: ["new tab", "xj", "tab", "新建", "标签页"]
             ),
             actionItem(
                 .closeTab,
-                title: "关闭当前标签页",
-                subtitle: env.canCloseActiveTab ? "关闭当前活动标签页" : "仅剩一个标签页时不可关闭",
+                title: String(localized: "关闭当前标签页"),
+                subtitle: env.canCloseActiveTab ? String(localized: "关闭当前活动标签页") : String(localized: "仅剩一个标签页时不可关闭"),
                 icon: "xmark.square",
                 shortcut: "⌘W",
                 keywords: ["close tab", "gb", "关闭", "标签页"],
@@ -611,159 +611,163 @@ enum CommandPaletteEngine {
             ),
             actionItem(
                 .toggleDualPane,
-                title: env.isDualPane ? "关闭双栏模式" : "开启双栏模式",
-                subtitle: env.isDualPane ? "切回单栏浏览" : "左右并排浏览两个目录",
+                title: env.isDualPane ? String(localized: "关闭双栏模式") : String(localized: "开启双栏模式"),
+                subtitle: env.isDualPane ? String(localized: "切回单栏浏览") : String(localized: "左右并排浏览两个目录"),
                 icon: env.isDualPane ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
                 shortcut: "⌥⌘D",
                 keywords: ["dual pane", "split", "shuanglan", "双栏", "分屏"]
             ),
             actionItem(
                 .toggleHiddenFiles,
-                title: env.showHiddenFiles ? "隐藏隐藏文件" : "显示隐藏文件",
-                subtitle: "切换以点号开头的系统与配置文件可见性",
+                title: env.showHiddenFiles ? String(localized: "隐藏隐藏文件") : String(localized: "显示隐藏文件"),
+                subtitle: String(localized: "切换以点号开头的系统与配置文件可见性"),
                 icon: env.showHiddenFiles ? "eye.slash" : "eye",
                 shortcut: "⇧⌘.",
                 keywords: ["hidden", "dotfile", "yincang", "隐藏文件"]
             ),
             actionItem(
                 .newFolder,
-                title: "新建文件夹",
-                subtitle: "在当前目录创建新的子文件夹",
+                title: String(localized: "新建文件夹"),
+                subtitle: String(localized: "在当前目录创建新的子文件夹"),
                 icon: "folder.badge.plus",
                 shortcut: "⇧⌘N",
                 keywords: ["new folder", "mkdir", "xjwjj", "新建文件夹"]
             ),
             actionItem(
                 .newTextFile,
-                title: "新建文本文件",
-                subtitle: "在当前目录创建纯文本 (.txt) 文件",
+                title: String(localized: "新建文本文件"),
+                subtitle: String(localized: "在当前目录创建纯文本 (.txt) 文件"),
                 icon: "doc.badge.plus",
                 shortcut: nil,
                 keywords: ["new file", "txt", "text", "plain", "新建", "文本文件"]
             ),
             actionItem(
                 .newMarkdownFile,
-                title: "新建 Markdown 文件",
-                subtitle: "在当前目录创建 Markdown (.md) 文档",
+                title: String(localized: "新建 Markdown 文件"),
+                subtitle: String(localized: "在当前目录创建 Markdown (.md) 文档"),
                 icon: "doc.richtext",
                 shortcut: nil,
                 keywords: ["new file", "md", "markdown", "新建", "文档"]
             ),
             actionItem(
                 .viewModeIcons,
-                title: "切换为图标视图",
-                subtitle: env.currentViewMode == .icons ? "当前已使用图标视图" : "以网格缩略图浏览当前目录",
+                title: String(localized: "切换为图标视图"),
+                subtitle: env.currentViewMode == .icons ? String(localized: "当前已使用图标视图") : String(localized: "以网格缩略图浏览当前目录"),
                 icon: ViewMode.icons.symbolName,
                 shortcut: "⌥⌘1",
                 keywords: ["view", "icon", "grid", "tubiao", "视图", "图标"],
-                badge: env.currentViewMode == .icons ? "当前" : nil
+                badge: env.currentViewMode == .icons ? String(localized: "当前") : nil,
+                isActive: env.currentViewMode == .icons
             ),
             actionItem(
                 .viewModeList,
-                title: "切换为列表视图",
-                subtitle: env.currentViewMode == .list ? "当前已使用列表视图" : "以多列详情表格浏览当前目录",
+                title: String(localized: "切换为列表视图"),
+                subtitle: env.currentViewMode == .list ? String(localized: "当前已使用列表视图") : String(localized: "以多列详情表格浏览当前目录"),
                 icon: ViewMode.list.symbolName,
                 shortcut: "⌥⌘2",
                 keywords: ["view", "list", "table", "liebiao", "视图", "列表"],
-                badge: env.currentViewMode == .list ? "当前" : nil
+                badge: env.currentViewMode == .list ? String(localized: "当前") : nil,
+                isActive: env.currentViewMode == .list
             ),
             actionItem(
                 .viewModeColumns,
-                title: "切换为分栏视图",
+                title: String(localized: "切换为分栏视图"),
                 subtitle: env.isDualPane
-                    ? "双栏模式下不可使用分栏视图"
-                    : (env.currentViewMode == .columns ? "当前已使用分栏视图" : "以多级层级分栏浏览目录"),
+                    ? String(localized: "双栏模式下不可使用分栏视图")
+                    : (env.currentViewMode == .columns ? String(localized: "当前已使用分栏视图") : String(localized: "以多级层级分栏浏览目录")),
                 icon: ViewMode.columns.symbolName,
                 shortcut: "⌥⌘3",
                 keywords: ["view", "column", "miller", "fenlan", "视图", "分栏"],
-                badge: env.currentViewMode == .columns ? "当前" : (env.isDualPane ? "双栏不可用" : nil),
+                badge: env.currentViewMode == .columns ? String(localized: "当前") : (env.isDualPane ? String(localized: "双栏不可用") : nil),
+                isActive: env.currentViewMode == .columns,
                 isAvailable: !env.isDualPane
             ),
             actionItem(
                 .viewModeGallery,
-                title: "切换为画廊视图",
-                subtitle: env.currentViewMode == .gallery ? "当前已使用画廊视图" : "以大图预览带横向胶片浏览",
+                title: String(localized: "切换为画廊视图"),
+                subtitle: env.currentViewMode == .gallery ? String(localized: "当前已使用画廊视图") : String(localized: "以大图预览带横向胶片浏览"),
                 icon: ViewMode.gallery.symbolName,
                 shortcut: "⌥⌘4",
                 keywords: ["view", "gallery", "hualang", "视图", "画廊"],
-                badge: env.currentViewMode == .gallery ? "当前" : nil
+                badge: env.currentViewMode == .gallery ? String(localized: "当前") : nil,
+                isActive: env.currentViewMode == .gallery
             ),
             actionItem(
                 .focusSearch,
-                title: "聚焦搜索窗口",
-                subtitle: "打开并聚焦全盘与当前目录搜索",
+                title: String(localized: "聚焦搜索窗口"),
+                subtitle: String(localized: "打开并聚焦全盘与当前目录搜索"),
                 icon: "magnifyingglass",
                 shortcut: "⌘F",
                 keywords: ["search", "find", "sousuo", "搜索", "查找"]
             ),
             actionItem(
                 .goToFolder,
-                title: "前往文件夹",
-                subtitle: "输入完整或相对路径跳转目录",
+                title: String(localized: "前往文件夹"),
+                subtitle: String(localized: "输入完整或相对路径跳转目录"),
                 icon: "arrow.right.circle",
                 shortcut: "⇧⌘G",
                 keywords: ["go to folder", "path", "cd", "qianwang", "前往文件夹", "路径"]
             ),
             actionItem(
                 .editPathBar,
-                title: "编辑路径栏",
-                subtitle: "聚焦底部地址栏并直接输入路径",
+                title: String(localized: "编辑路径栏"),
+                subtitle: String(localized: "聚焦底部地址栏并直接输入路径"),
                 icon: "character.cursor.ibeam",
                 shortcut: "⌘L",
                 keywords: ["edit path", "location", "address", "lujing", "路径栏", "地址栏"]
             ),
             actionItem(
                 .openInTerminal,
-                title: "在终端中打开当前目录",
-                subtitle: "使用偏好设置中的默认终端打开当前路径",
+                title: String(localized: "在终端中打开当前目录"),
+                subtitle: String(localized: "使用偏好设置中的默认终端打开当前路径"),
                 icon: "terminal",
                 shortcut: nil,
                 keywords: ["terminal", "shell", "zsh", "iterm", "zhongduan", "终端"]
             ),
             actionItem(
                 .saveWorkspace,
-                title: "保存当前布局为工作区",
-                subtitle: "保存当前所有标签页与双栏状态为预设",
+                title: String(localized: "保存当前布局为工作区"),
+                subtitle: String(localized: "保存当前所有标签页与双栏状态为预设"),
                 icon: "rectangle.stack.badge.plus",
                 shortcut: "⇧⌘S",
                 keywords: ["save workspace", "preset", "gongzuoqu", "保存工作区"]
             ),
             actionItem(
                 .toggleInspector,
-                title: env.showInspector ? "隐藏简介检查器" : "显示简介检查器",
-                subtitle: "查看当前选中文件的详细属性与预览",
+                title: env.showInspector ? String(localized: "隐藏简介检查器") : String(localized: "显示简介检查器"),
+                subtitle: String(localized: "查看当前选中文件的详细属性与预览"),
                 icon: env.showInspector ? "info.circle.fill" : "info.circle",
                 shortcut: "⌘I",
                 keywords: ["inspector", "info", "jianchaqi", "简介", "检查器"]
             ),
             actionItem(
                 .togglePathBar,
-                title: env.showPathBar ? "隐藏路径栏" : "显示路径栏",
-                subtitle: "切换窗口底部层级路径面包屑",
+                title: env.showPathBar ? String(localized: "隐藏路径栏") : String(localized: "显示路径栏"),
+                subtitle: String(localized: "切换窗口底部层级路径面包屑"),
                 icon: "point.topleft.down.curvedto.point.bottomright.up",
                 shortcut: nil,
                 keywords: ["path bar", "breadcrumb", "lujinglan", "路径栏"]
             ),
             actionItem(
                 .toggleStatusBar,
-                title: env.showStatusBar ? "隐藏状态栏" : "显示状态栏",
-                subtitle: "切换底部项目计数与磁盘可用空间条",
+                title: env.showStatusBar ? String(localized: "隐藏状态栏") : String(localized: "显示状态栏"),
+                subtitle: String(localized: "切换底部项目计数与磁盘可用空间条"),
                 icon: "rectangle.bottomthird.inset.filled",
                 shortcut: nil,
                 keywords: ["status bar", "zhuangtailan", "状态栏"]
             ),
             actionItem(
                 .refresh,
-                title: "刷新当前目录",
-                subtitle: "清除缓存并重新读取当前目录内容",
+                title: String(localized: "刷新当前目录"),
+                subtitle: String(localized: "清除缓存并重新读取当前目录内容"),
                 icon: "arrow.clockwise",
                 shortcut: "⌘R",
                 keywords: ["refresh", "reload", "shuaxin", "刷新"]
             ),
             actionItem(
                 .openSettings,
-                title: "打开偏好设置",
-                subtitle: "配置通用、外观、边栏、外部命令与快捷键",
+                title: String(localized: "打开偏好设置"),
+                subtitle: String(localized: "配置通用、外观、边栏、外部命令与快捷键"),
                 icon: "gearshape",
                 shortcut: "⌘,",
                 keywords: ["settings", "preferences", "config", "shezhi", "偏好设置", "设置"]
@@ -779,6 +783,7 @@ enum CommandPaletteEngine {
         shortcut: String?,
         keywords: [String],
         badge: String? = nil,
+        isActive: Bool = false,
         isAvailable: Bool = true
     ) -> CommandPaletteItem {
         CommandPaletteItem(
@@ -791,6 +796,7 @@ enum CommandPaletteEngine {
             keywords: keywords,
             shortcutHint: shortcut,
             badge: badge,
+            isActive: isActive,
             isAvailable: isAvailable,
             supportsOpenInNewTab: false,
             payload: .runAction(id)
@@ -803,7 +809,7 @@ enum CommandPaletteEngine {
 
     private static func folderTitle(for standardizedPath: String) -> String {
         if standardizedPath == "/" {
-            return "根目录"
+            return String(localized: "根目录")
         }
         let last = URL(fileURLWithPath: standardizedPath).lastPathComponent
         return last.isEmpty ? standardizedPath : last

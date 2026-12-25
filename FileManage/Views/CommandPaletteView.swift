@@ -338,12 +338,12 @@ private struct CommandPaletteCard: View {
 
     private var searchPlaceholder: String {
         switch parsedQuery.effectiveCategory {
-        case .all: "搜索目录、收藏、标签、工作区或操作…"
-        case .frequentFolder: "搜索高频访问目录…"
-        case .favorite: "搜索收藏文件夹…"
-        case .workspace: "搜索工作区预设…"
-        case .openTab: "搜索当前窗口已打开标签…"
-        case .action: "搜索常用操作命令…"
+        case .all: String(localized: "搜索目录、收藏、标签、工作区或操作…")
+        case .frequentFolder: String(localized: "搜索高频访问目录…")
+        case .favorite: String(localized: "搜索收藏文件夹…")
+        case .workspace: String(localized: "搜索工作区预设…")
+        case .openTab: String(localized: "搜索当前窗口已打开标签…")
+        case .action: String(localized: "搜索常用操作命令…")
         }
     }
 
@@ -500,12 +500,12 @@ private struct CommandPaletteCard: View {
 
     private var emptyCategoryMessage: String {
         switch parsedQuery.effectiveCategory {
-        case .all: "暂无可显示的快速跳转项目"
-        case .frequentFolder: "暂无历史高频访问目录"
-        case .favorite: "暂无收藏目录"
-        case .workspace: "暂无已保存的工作区"
-        case .openTab: "当前窗口暂无标签页"
-        case .action: "暂无可用操作"
+        case .all: String(localized: "暂无可显示的快速跳转项目")
+        case .frequentFolder: String(localized: "暂无历史高频访问目录")
+        case .favorite: String(localized: "暂无收藏目录")
+        case .workspace: String(localized: "暂无已保存的工作区")
+        case .openTab: String(localized: "当前窗口暂无标签页")
+        case .action: String(localized: "暂无可用操作")
         }
     }
 
@@ -513,13 +513,13 @@ private struct CommandPaletteCard: View {
 
     private var footerBar: some View {
         HStack(spacing: 12) {
-            footerHint(key: "↑↓", label: "选择")
+            footerHint(key: "↑↓", label: String(localized: "选择"))
             footerHint(key: "↩", label: primaryActionVerb)
             if let current = selectedItem, current.supportsOpenInNewTab, current.isAvailable {
-                footerHint(key: "⌘↩", label: "新标签")
+                footerHint(key: "⌘↩", label: String(localized: "新标签"))
             }
-            footerHint(key: "Tab", label: "分类")
-            footerHint(key: "Esc", label: "关闭")
+            footerHint(key: "Tab", label: String(localized: "分类"))
+            footerHint(key: "Esc", label: String(localized: "关闭"))
 
             Spacer(minLength: 8)
 
@@ -546,12 +546,12 @@ private struct CommandPaletteCard: View {
     }
 
     private var primaryActionVerb: String {
-        guard let current = selectedItem else { return "打开" }
+        guard let current = selectedItem else { return String(localized: "打开") }
         switch current.payload {
-        case .switchTab: return "切换"
-        case .openFolder: return "打开"
-        case .applyWorkspace: return "恢复"
-        case .runAction: return "执行"
+        case .switchTab: return String(localized: "切换")
+        case .openFolder: return String(localized: "打开")
+        case .applyWorkspace: return String(localized: "恢复")
+        case .runAction: return String(localized: "执行")
         }
     }
 
@@ -659,7 +659,7 @@ private struct CommandPaletteCard: View {
                 && FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
                 && isDir.boolValue
             guard existsNow else {
-                showToast("该目录已不存在或已被移动")
+                showToast(String(localized: "该目录已不存在或已被移动"))
                 return
             }
             app.dismissCommandPalette(restoreFocus: true)

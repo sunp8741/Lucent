@@ -11,7 +11,7 @@ enum ArchiveError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unsupportedFormat(let name): "“\(name)”不是支持的压缩格式（zip、tar、tar.gz、tgz、tar.bz2、tbz2、tar.xz）。"
+        case .unsupportedFormat(let name): String(localized: "“\(name)”不是支持的压缩格式（zip、tar、tar.gz、tgz、tar.bz2、tbz2、tar.xz）。")
         case .commandFailed(let message): message
         }
     }
@@ -76,7 +76,7 @@ enum ArchiveExtractor {
             let message = String(data: errorData, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             throw ArchiveError.commandFailed(
-                message.isEmpty ? "无法解压“\(archive.lastPathComponent)”。" : message
+                message.isEmpty ? String(localized: "无法解压“\(archive.lastPathComponent)”。") : message
             )
         }
     }

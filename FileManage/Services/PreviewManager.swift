@@ -7,6 +7,8 @@ import SwiftUI
 @Observable
 final class PreviewPanelSession {
     var entry: FileEntry?
+    /// 每次关闭预览时递增，确保下次重新打开时重建预览视图，避免复用已关闭的内部状态。
+    var generation: Int = 0
 }
 
 /// 应用内预览面板。替代系统 Quick Look 面板，统一控制各类文件的呈现方式。
@@ -65,6 +67,7 @@ final class PreviewManager: NSObject, NSWindowDelegate {
 
     func close() {
         session.entry = nil
+        session.generation &+= 1
         panel?.orderOut(nil)
         onClose?()
     }
@@ -106,7 +109,7 @@ final class PreviewManager: NSObject, NSWindowDelegate {
 
     private static func subtitle(for entry: FileEntry) -> String {
         if entry.isBrowsableDirectory {
-            return "文件夹"
+            return String(localized: "文件夹")
         }
 
         let values = try? entry.url.resourceValues(forKeys: [.contentTypeKey, .fileSizeKey])
@@ -126,8 +129,14 @@ final class PreviewManager: NSObject, NSWindowDelegate {
 
     // MARK: - NSWindowDelegate
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        close()
+        return false
+    }
+
     func windowWillClose(_ notification: Notification) {
         session.entry = nil
+        session.generation &+= 1
         onClose?()
     }
 }
@@ -138,6 +147,7 @@ private struct PreviewHostView: View {
     var body: some View {
         if let entry = session.entry {
             PreviewPanelView(entry: entry)
+                .id(session.generation)
         } else {
             Color(nsColor: .textBackgroundColor)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -81,7 +81,7 @@ struct QuickActionBar: View {
                 .monospacedDigit()
 
             if totalBytes > 0 {
-                Text("·")
+                Text(verbatim: "·")
                     .foregroundStyle(.tertiary)
                 Text(formatByteCount(totalBytes))
                     .font(.caption)
@@ -104,7 +104,7 @@ struct QuickActionBar: View {
     @available(macOS 26, *)
     private func glassActionButton(
         _ symbolName: String,
-        help: String,
+        help: LocalizedStringKey,
         destructive: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
@@ -120,7 +120,7 @@ struct QuickActionBar: View {
 
     private func fallbackActionButton(
         _ symbolName: String,
-        help: String,
+        help: LocalizedStringKey,
         destructive: Bool = false,
         action: @escaping () -> Void
     ) -> some View {

@@ -39,8 +39,8 @@ enum ClipboardPastePayload: Equatable, Sendable {
     func baseName(for date: Date = .now, timeZone: TimeZone = .current) -> String {
         let formattedDate = ClipboardFileContent.formatDate(date, timeZone: timeZone)
         switch self {
-        case .image: return "剪贴板图片 \(formattedDate)"
-        case .text: return "剪贴板文本 \(formattedDate)"
+        case .image: return String(localized: "剪贴板图片 \(formattedDate)")
+        case .text: return String(localized: "剪贴板文本 \(formattedDate)")
         }
     }
 }

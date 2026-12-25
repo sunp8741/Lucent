@@ -55,7 +55,7 @@ struct ShortcutRecorderView: View {
                     .onHover { hovering in
                         isHovering = hovering
                     }
-                    .help(isRecording ? "按下新组合键，或按 Esc 取消录制" : "点击录制新的快捷键")
+                    .help(isRecording ? String(localized: "按下新组合键，或按 Esc 取消录制") : String(localized: "点击录制新的快捷键"))
 
                     if isRecording {
                         Button("取消") {
@@ -153,7 +153,7 @@ struct ShortcutRecorderView: View {
         }
 
         guard candidate.isValid else {
-            errorMessage = "快捷键必须包含 ⌘、⌥ 或 ⌃ 修饰键，且不可使用 Esc"
+            errorMessage = String(localized: "快捷键必须包含 ⌘、⌥ 或 ⌃ 修饰键，且不可使用 Esc")
             return
         }
 

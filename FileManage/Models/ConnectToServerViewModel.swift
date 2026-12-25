@@ -190,7 +190,7 @@ final class ConnectToServerViewModel {
                 return ConnectMountOutcome(
                     primaryURL: root,
                     additionalTabURLs: [],
-                    noticeMessage: "已连接共享，但子路径“\(rawSubpath)”超出共享根目录。"
+                    noticeMessage: String(localized: "已连接共享，但子路径“\(rawSubpath)”超出共享根目录。")
                 )
             }
 
@@ -212,7 +212,7 @@ final class ConnectToServerViewModel {
             return ConnectMountOutcome(
                 primaryURL: root,
                 additionalTabURLs: [],
-                noticeMessage: "已连接共享，但未找到子路径“\(rawSubpath)”。"
+                noticeMessage: String(localized: "已连接共享，但未找到子路径“\(rawSubpath)”。")
             )
         }
 

@@ -5,7 +5,7 @@ import Foundation
 enum ArchiveCompressor {
 
     static func suggestedName(for urls: [URL]) -> String {
-        guard urls.count == 1, let url = urls.first else { return "归档.zip" }
+        guard urls.count == 1, let url = urls.first else { return String(localized: "归档.zip") }
 
         var isDirectory: ObjCBool = false
         FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
@@ -67,7 +67,7 @@ enum ArchiveCompressor {
             }
             let message = String(data: errorData, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            throw ArchiveError.commandFailed(message.isEmpty ? "无法创建压缩包。" : message)
+            throw ArchiveError.commandFailed(message.isEmpty ? String(localized: "无法创建压缩包。") : message)
         }
     }
 }

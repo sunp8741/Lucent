@@ -108,13 +108,13 @@ struct TransferProgressPopover: View {
             let detail = [countText, bytesText, task.currentItemName]
                 .filter { !$0.isEmpty }
                 .joined(separator: " · ")
-            return detail.isEmpty ? "正在准备…" : detail
+            return detail.isEmpty ? String(localized: "正在准备…") : detail
         case .completed:
-            return "已完成"
+            return String(localized: "已完成")
         case .cancelled:
-            return "已取消"
+            return String(localized: "已取消")
         case .failed:
-            return "失败"
+            return String(localized: "失败")
         }
     }
 

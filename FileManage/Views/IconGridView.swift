@@ -143,6 +143,7 @@ struct IconGridView: View {
                                 isRenaming: isRenaming,
                                 cellSize: cellSize,
                                 showsExtension: settings.showFileExtensions,
+                                contentRevision: app.fileContentRevision,
                                 onRenameCommit: { newName in app.commitInlineRename(newName) },
                                 onRenameCancel: { app.cancelInlineRename() }
                             )
@@ -285,8 +286,14 @@ private struct IconCell: View {
     let isRenaming: Bool
     let cellSize: CGFloat
     let showsExtension: Bool
+    let contentRevision: Int
     let onRenameCommit: (String) -> Bool
     let onRenameCancel: () -> Void
+
+    private struct ThumbnailTaskKey: Equatable {
+        let url: URL
+        let revision: Int
+    }
 
     @State private var thumbnail: NSImage?
 
@@ -327,7 +334,7 @@ private struct IconCell: View {
         }
         .contentShape(Rectangle())
         .opacity(isCut ? 0.45 : (entry.isHidden ? 0.6 : 1))
-        .task(id: entry.url) {
+        .task(id: ThumbnailTaskKey(url: entry.url, revision: contentRevision)) {
             guard !entry.isBrowsableDirectory else { return }
             let image = await ThumbnailProvider.thumbnail(for: entry.url, size: 128)
             guard !Task.isCancelled else { return }

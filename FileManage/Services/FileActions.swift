@@ -8,9 +8,9 @@ enum FileActionError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .emptyName: "名称不能为空。"
-        case .invalidName: "名称不能包含“/”，也不能是“.”或“..”。"
-        case .alreadyExists: "该名称已存在。"
+        case .emptyName: String(localized: "名称不能为空。")
+        case .invalidName: String(localized: "名称不能包含“/”，也不能是“.”或“..”。")
+        case .alreadyExists: String(localized: "该名称已存在。")
         }
     }
 }
@@ -25,14 +25,14 @@ enum FileTemplate: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .plainText: "纯文本 (.txt)"
-        case .markdown: "Markdown (.md)"
-        case .json: "JSON (.json)"
-        case .shellScript: "Shell 脚本 (.sh)"
+        case .plainText: String(localized: "纯文本 (.txt)")
+        case .markdown: String(localized: "Markdown (.md)")
+        case .json: String(localized: "JSON (.json)")
+        case .shellScript: String(localized: "Shell 脚本 (.sh)")
         }
     }
 
-    var baseName: String { "未命名" }
+    var baseName: String { String(localized: "未命名") }
 
     var fileExtension: String {
         switch self {
@@ -61,13 +61,18 @@ final class FileActions {
     private let previewManager: PreviewManager
     private let undoHistory: UndoHistory
     private let settings: AppSettings
+    private let sharingService = FileSharingService()
     let transferManager: FileTransferManager
 
     /// 持有运行中的命令进程，进程结束后自动释放。
     private var runningCommands: [Process] = []
+    /// 串行化访达标签读写，避免快速连续点击导致后写覆盖前写的竞态。
+    private var lastTagMutationTask: Task<Void, Never>?
+    private var latestTagMutationID: UInt64 = 0
 
     var presentError: (String) -> Void = { _ in }
     var onClipboardChanged: (() -> Void)?
+    var onFileContentChanged: (() -> Void)?
 
     private final class ProcessBox: @unchecked Sendable {
         private let lock = NSLock()
@@ -105,6 +110,9 @@ final class FileActions {
         self.undoHistory = undoHistory ?? UndoHistory()
         self.transferManager = transferManager ?? FileTransferManager()
         self.settings = settings ?? .shared
+        self.sharingService.presentError = { [weak self] message in
+            self?.presentError(message)
+        }
     }
 
     convenience init(browser: BrowserModel, preview: PreviewManager) {
@@ -133,7 +141,7 @@ final class FileActions {
             NSWorkspace.shared.open(entry.url, configuration: configuration) { [weak self] _, error in
                 guard let error else { return }
                 Task { @MainActor in
-                    self?.presentError("无法打开“\(entry.name)”：\(error.localizedDescription)")
+                    self?.presentError(String(localized: "无法打开“\(entry.name)”：\(error.localizedDescription)"))
                 }
             }
         }
@@ -147,7 +155,7 @@ final class FileActions {
         ) { [weak self] _, error in
             guard let error else { return }
             Task { @MainActor in
-                self?.presentError("无法打开“\(entry.name)”：\(error.localizedDescription)")
+                self?.presentError(String(localized: "无法打开“\(entry.name)”：\(error.localizedDescription)"))
             }
         }
     }
@@ -163,7 +171,7 @@ final class FileActions {
             .appendingPathComponent("FileManage-command-\(UUID().uuidString).log")
         guard FileManager.default.createFile(atPath: errorURL.path, contents: nil),
               let errorHandle = try? FileHandle(forWritingTo: errorURL) else {
-            presentError("无法创建命令输出文件。")
+            presentError(String(localized: "无法创建命令输出文件。"))
             return
         }
 
@@ -193,7 +201,7 @@ final class FileActions {
             try? errorHandle.close()
             try? FileManager.default.removeItem(at: errorURL)
             runningCommands.removeAll { $0 === process }
-            presentError("无法执行命令“\(trimmed)”：\(error.localizedDescription)")
+            presentError(String(localized: "无法执行命令“\(trimmed)”：\(error.localizedDescription)"))
         }
     }
 
@@ -214,6 +222,30 @@ final class FileActions {
 
     func preview(_ entry: FileEntry) {
         previewManager.toggle(entry: entry)
+    }
+
+    func share(_ entries: [FileEntry], preferredWindow: NSWindow? = nil) {
+        share(urls: entries.map(\.url), preferredWindow: preferredWindow)
+    }
+
+    func share(urls: [URL], preferredWindow: NSWindow? = nil) {
+        sharingService.showSharePicker(for: urls, preferredWindow: preferredWindow)
+    }
+
+    func sendViaAirDrop(_ entries: [FileEntry], preferredWindow: NSWindow? = nil) {
+        sendViaAirDrop(urls: entries.map(\.url), preferredWindow: preferredWindow)
+    }
+
+    func sendViaAirDrop(urls: [URL], preferredWindow: NSWindow? = nil) {
+        sharingService.sendViaAirDrop(urls, preferredWindow: preferredWindow)
+    }
+
+    func canAirDrop(_ entries: [FileEntry]) -> Bool {
+        canAirDrop(urls: entries.map(\.url))
+    }
+
+    func canAirDrop(urls: [URL]) -> Bool {
+        FileSharingService.canAirDrop(urls)
     }
 
     func revealInFinder(_ entry: FileEntry) {
@@ -243,7 +275,7 @@ final class FileActions {
             var errorInfo: NSDictionary?
             NSAppleScript(source: source)?.executeAndReturnError(&errorInfo)
             guard let errorInfo else { return }
-            let message = errorInfo[NSAppleScript.errorMessage] as? String ?? "无法通过访达显示简介。"
+            let message = errorInfo[NSAppleScript.errorMessage] as? String ?? String(localized: "无法通过访达显示简介。")
             DispatchQueue.main.async {
                 self?.presentError(message)
             }
@@ -256,7 +288,7 @@ final class FileActions {
 
     func openInTerminal(directory: URL) {
         guard let terminal = TerminalApp.resolvePreferred(bundleID: settings.defaultTerminalBundleID) else {
-            presentError("未找到可用的终端应用。")
+            presentError(String(localized: "未找到可用的终端应用。"))
             return
         }
         NSWorkspace.shared.open(
@@ -266,7 +298,7 @@ final class FileActions {
         ) { [weak self] _, error in
             guard let error else { return }
             Task { @MainActor in
-                self?.presentError("无法打开 \(terminal.name)：\(error.localizedDescription)")
+                self?.presentError(String(localized: "无法打开 \(terminal.name)：\(error.localizedDescription)"))
             }
         }
     }
@@ -291,8 +323,11 @@ final class FileActions {
                 onSuccess()
             case .failure(let error):
                 onFailure()
-                let actionTitle = isNetwork ? "断开" : "推出"
-                self.presentError("无法\(actionTitle)“\(name)”：\(error.localizedDescription)")
+                if isNetwork {
+                    self.presentError(String(localized: "无法断开“\(name)”：\(error.localizedDescription)"))
+                } else {
+                    self.presentError(String(localized: "无法推出“\(name)”：\(error.localizedDescription)"))
+                }
             }
         }
     }
@@ -337,7 +372,7 @@ final class FileActions {
         browserToRefresh.refreshDirectory(directory, selecting: destination)
 
         let source = entry.url
-        undoHistory.push("重新命名") { [weak self] in
+        undoHistory.push(String(localized: "重新命名")) { [weak self] in
             self?.moveBack(from: destination, to: source, in: directory, browser: browserToRefresh)
         }
     }
@@ -358,7 +393,7 @@ final class FileActions {
         let browserToRefresh = targetBrowser ?? currentBrowser
         browserToRefresh.refreshDirectory(directory)
 
-        undoHistory.push("批量重新命名") { [weak self] in
+        undoHistory.push(String(localized: "批量重新命名")) { [weak self] in
             guard let self else { return }
             for item in items.reversed() {
                 self.moveBack(
@@ -397,7 +432,9 @@ final class FileActions {
         guard !entries.isEmpty else { return }
         let browserToRefresh = targetBrowser ?? currentBrowser
         let sources = entries.map(\.url)
-        let title = entries.count == 1 ? "复制“\(entries[0].name)”" : "复制 \(entries.count) 个项目"
+        let title = entries.count == 1
+            ? String(localized: "复制“\(entries[0].name)”")
+            : String(localized: "复制 \(entries.count) 个项目")
         let manager = transferManager
         let taskID = manager.beginTask(
             kind: .copy,
@@ -460,13 +497,14 @@ final class FileActions {
             if didCancel {
                 manager.finish(id: taskID, state: .cancelled)
             } else if !failures.isEmpty && created.isEmpty {
-                let message = failures.joined(separator: "、")
+                let message = ListFormatter.localizedString(byJoining: failures)
                 manager.finish(id: taskID, state: .failed, errorMessage: message)
-                self.presentError("无法复制副本：\(message)")
+                self.presentError(String(localized: "无法复制副本：\(message)"))
             } else {
                 manager.finish(id: taskID, state: .completed)
                 if !failures.isEmpty {
-                    self.presentError("以下项目无法复制：\(failures.joined(separator: "、"))")
+                    let joined = ListFormatter.localizedString(byJoining: failures)
+                    self.presentError(String(localized: "以下项目无法复制：\(joined)"))
                 }
             }
 
@@ -476,7 +514,7 @@ final class FileActions {
                 browserToRefresh.refreshDirectory(dir, selecting: firstInDir)
             }
             if !created.isEmpty {
-                self.undoHistory.push("复制副本") { [weak self] in
+                self.undoHistory.push(String(localized: "复制副本")) { [weak self] in
                     self?.discard(created, in: affectedDirs, browser: browserToRefresh)
                 }
             }
@@ -499,8 +537,8 @@ final class FileActions {
 
         let browserToRefresh = targetBrowser ?? currentBrowser
         let title = filtered.count == 1
-            ? "拷贝“\(filtered[0].lastPathComponent)”"
-            : "拷贝 \(filtered.count) 个项目"
+            ? String(localized: "拷贝“\(filtered[0].lastPathComponent)”")
+            : String(localized: "拷贝 \(filtered.count) 个项目")
         runTransfer(
             kind: .copy,
             title: title,
@@ -526,8 +564,8 @@ final class FileActions {
         let destinationDirectory = directory.standardizedFileURL
         let browserToRefresh = targetBrowser ?? currentBrowser
         let title = urls.count == 1
-            ? "移动“\(urls[0].lastPathComponent)”"
-            : "移动 \(urls.count) 个项目"
+            ? String(localized: "移动“\(urls[0].lastPathComponent)”")
+            : String(localized: "移动 \(urls.count) 个项目")
         runTransfer(
             kind: .move,
             title: title,
@@ -592,13 +630,14 @@ final class FileActions {
             if didCancel {
                 manager.finish(id: taskID, state: .cancelled)
             } else if !outcome.failures.isEmpty && outcome.createdURLs.isEmpty && outcome.movedPairs.isEmpty {
-                let message = outcome.failures.joined(separator: "、")
+                let message = ListFormatter.localizedString(byJoining: outcome.failures)
                 manager.finish(id: taskID, state: .failed, errorMessage: message)
                 self.presentError(message)
             } else {
                 manager.finish(id: taskID, state: .completed)
                 if !outcome.failures.isEmpty {
-                    self.presentError("部分项目未能完成：\(outcome.failures.joined(separator: "、"))")
+                    let joined = ListFormatter.localizedString(byJoining: outcome.failures)
+                    self.presentError(String(localized: "部分项目未能完成：\(joined)"))
                 }
             }
 
@@ -617,7 +656,7 @@ final class FileActions {
                 if !outcome.movedPairs.isEmpty {
                     let pairs = outcome.movedPairs
                     let affectedDirs = Array(sourceParents.union([destinationDirectory]))
-                    self.undoHistory.push("移动") { [weak self] in
+                    self.undoHistory.push(String(localized: "移动")) { [weak self] in
                         self?.undoMove(
                             pairs,
                             affectedDirectories: affectedDirs,
@@ -627,7 +666,7 @@ final class FileActions {
                     }
                 }
             } else {
-                self.recordCopyUndo(kind == .copy ? "拷贝" : title, outcome.createdURLs, in: [destinationDirectory], browser: browser)
+                self.recordCopyUndo(kind == .copy ? String(localized: "拷贝") : title, outcome.createdURLs, in: [destinationDirectory], browser: browser)
             }
         }
         manager.attachWorkTask(work, to: taskID)
@@ -645,6 +684,302 @@ final class FileActions {
     func cutItems(_ urls: [URL]) {
         FileClipboard.writeCut(urls)
         onClipboardChanged?()
+    }
+
+    // MARK: - Finder Tags
+
+    private func enqueueTagMutation(_ operation: @escaping @MainActor () async -> Void) {
+        let previous = lastTagMutationTask
+        latestTagMutationID &+= 1
+        let id = latestTagMutationID
+        lastTagMutationTask = Task { @MainActor [weak self] in
+            await previous?.value
+            await operation()
+            if let self, self.latestTagMutationID == id {
+                self.lastTagMutationTask = nil
+            }
+        }
+    }
+
+    func setFinderTag(
+        _ tagName: String,
+        enabled: Bool,
+        for entries: [FileEntry],
+        in targetBrowser: BrowserModel? = nil,
+        onComplete: (@MainActor () -> Void)? = nil
+    ) {
+        setFinderTag(tagName, enabled: enabled, for: entries.map(\.url), in: targetBrowser, onComplete: onComplete)
+    }
+
+    func setFinderTag(
+        _ tagName: String,
+        enabled: Bool,
+        for urls: [URL],
+        in targetBrowser: BrowserModel? = nil,
+        onComplete: (@MainActor () -> Void)? = nil
+    ) {
+        let targets = Self.uniqueLocalFileURLs(from: urls)
+        guard !targets.isEmpty else { return }
+        let browserToRefresh = targetBrowser ?? currentBrowser
+
+        enqueueTagMutation { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                () -> (parents: Set<URL>, failures: [String]) in
+                var parents = Set<URL>()
+                var failures: [String] = []
+                for url in targets {
+                    do {
+                        let existing = try FileInspectorService.readTagsThrowing(for: url)
+                        let updated = FileInspectorService.updatingTags(existing, tagName: tagName, enabled: enabled)
+                        if updated != existing {
+                            try FileInspectorService.writeTags(updated, for: url)
+                            parents.insert(url.deletingLastPathComponent().standardizedFileURL)
+                        }
+                    } catch {
+                        failures.append(String(localized: "“\(url.lastPathComponent)”：\(error.localizedDescription)"))
+                    }
+                }
+                return (parents, failures)
+            }.value
+
+            guard let self else { return }
+            if !result.parents.isEmpty {
+                self.refreshDirectoriesAndExpandedSubtrees(result.parents, in: browserToRefresh)
+                self.onFileContentChanged?()
+                onComplete?()
+            }
+            if !result.failures.isEmpty {
+                let joined = ListFormatter.localizedString(byJoining: result.failures)
+                self.presentError(String(localized: "无法更新标签：\(joined)"))
+            }
+        }
+    }
+
+    func clearFinderTags(
+        for entries: [FileEntry],
+        in targetBrowser: BrowserModel? = nil,
+        onComplete: (@MainActor () -> Void)? = nil
+    ) {
+        clearFinderTags(for: entries.map(\.url), in: targetBrowser, onComplete: onComplete)
+    }
+
+    func clearFinderTags(
+        for urls: [URL],
+        in targetBrowser: BrowserModel? = nil,
+        onComplete: (@MainActor () -> Void)? = nil
+    ) {
+        let targets = Self.uniqueLocalFileURLs(from: urls)
+        guard !targets.isEmpty else { return }
+        let browserToRefresh = targetBrowser ?? currentBrowser
+
+        enqueueTagMutation { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                () -> (parents: Set<URL>, failures: [String]) in
+                var parents = Set<URL>()
+                var failures: [String] = []
+                for url in targets {
+                    do {
+                        let existing = try FileInspectorService.readTagsThrowing(for: url)
+                        if !existing.isEmpty {
+                            try FileInspectorService.writeTags([], for: url)
+                            parents.insert(url.deletingLastPathComponent().standardizedFileURL)
+                        }
+                    } catch {
+                        failures.append(String(localized: "“\(url.lastPathComponent)”：\(error.localizedDescription)"))
+                    }
+                }
+                return (parents, failures)
+            }.value
+
+            guard let self else { return }
+            if !result.parents.isEmpty {
+                self.refreshDirectoriesAndExpandedSubtrees(result.parents, in: browserToRefresh)
+                self.onFileContentChanged?()
+                onComplete?()
+            }
+            if !result.failures.isEmpty {
+                let joined = ListFormatter.localizedString(byJoining: result.failures)
+                self.presentError(String(localized: "无法清除标签：\(joined)"))
+            }
+        }
+    }
+
+    // MARK: - Quick Actions (Images)
+
+    func rotateImages(
+        _ entries: [FileEntry],
+        clockwise: Bool,
+        in targetBrowser: BrowserModel? = nil
+    ) {
+        rotateImages(urls: entries.map(\.url), clockwise: clockwise, in: targetBrowser, registerUndo: true)
+    }
+
+    func rotateImages(
+        urls: [URL],
+        clockwise: Bool,
+        in targetBrowser: BrowserModel? = nil,
+        registerUndo: Bool = true
+    ) {
+        let targets = Self.uniqueLocalFileURLs(from: urls)
+        guard !targets.isEmpty else { return }
+        let browserToRefresh = targetBrowser ?? currentBrowser
+
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                () -> (succeeded: [URL], parents: Set<URL>, failures: [String]) in
+                var succeeded: [URL] = []
+                var parents = Set<URL>()
+                var failures: [String] = []
+                for url in targets {
+                    do {
+                        try QuickActionService.rotateImage(at: url, clockwise: clockwise)
+                        succeeded.append(url)
+                        parents.insert(url.deletingLastPathComponent().standardizedFileURL)
+                    } catch {
+                        failures.append(String(localized: "“\(url.lastPathComponent)”：\(error.localizedDescription)"))
+                    }
+                }
+                return (succeeded, parents, failures)
+            }.value
+
+            guard let self else { return }
+            if !result.succeeded.isEmpty {
+                ThumbnailProvider.invalidate(urls: result.succeeded)
+                self.refreshDirectoriesAndExpandedSubtrees(result.parents, in: browserToRefresh)
+                self.onFileContentChanged?()
+                if registerUndo {
+                    let undoTargets = result.succeeded
+                    let actionTitle = clockwise ? String(localized: "向右旋转图片") : String(localized: "向左旋转图片")
+                    self.undoHistory.push(actionTitle) { [weak self] in
+                        self?.rotateImages(
+                            urls: undoTargets,
+                            clockwise: !clockwise,
+                            in: browserToRefresh,
+                            registerUndo: false
+                        )
+                    }
+                }
+            }
+            if !result.failures.isEmpty {
+                let joined = ListFormatter.localizedString(byJoining: result.failures)
+                self.presentError(String(localized: "无法旋转图片：\(joined)"))
+            }
+        }
+    }
+
+    func convertImages(
+        _ entries: [FileEntry],
+        to format: ImageExportFormat,
+        in targetBrowser: BrowserModel? = nil
+    ) {
+        convertImages(urls: entries.map(\.url), to: format, in: targetBrowser)
+    }
+
+    func convertImages(
+        urls: [URL],
+        to format: ImageExportFormat,
+        in targetBrowser: BrowserModel? = nil
+    ) {
+        let targets = Self.uniqueLocalFileURLs(from: urls)
+        guard !targets.isEmpty else { return }
+        let browserToRefresh = targetBrowser ?? currentBrowser
+
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                () -> (created: [URL], parents: Set<URL>, failures: [String]) in
+                var created: [URL] = []
+                var parents = Set<URL>()
+                var failures: [String] = []
+                for url in targets {
+                    do {
+                        let outputURL = try QuickActionService.convertImage(at: url, to: format)
+                        created.append(outputURL)
+                        parents.insert(outputURL.deletingLastPathComponent().standardizedFileURL)
+                    } catch {
+                        failures.append(String(localized: "“\(url.lastPathComponent)”：\(error.localizedDescription)"))
+                    }
+                }
+                return (created, parents, failures)
+            }.value
+
+            guard let self else { return }
+            if !result.created.isEmpty {
+                let firstCreated = result.created.first
+                self.refreshDirectoriesAndExpandedSubtrees(
+                    result.parents,
+                    in: browserToRefresh,
+                    selecting: firstCreated
+                )
+                let createdURLs = result.created
+                let affectedDirs = Array(result.parents)
+                self.undoHistory.push(String(localized: "转换为 \(format.displayName)")) { [weak self] in
+                    self?.discard(createdURLs, in: affectedDirs, browser: browserToRefresh)
+                }
+            }
+            if !result.failures.isEmpty {
+                let joined = ListFormatter.localizedString(byJoining: result.failures)
+                self.presentError(String(localized: "无法转换图片格式：\(joined)"))
+            }
+        }
+    }
+
+    func stripImageMetadata(
+        _ entries: [FileEntry],
+        in targetBrowser: BrowserModel? = nil
+    ) {
+        stripImageMetadata(urls: entries.map(\.url), in: targetBrowser)
+    }
+
+    func stripImageMetadata(
+        urls: [URL],
+        in targetBrowser: BrowserModel? = nil
+    ) {
+        let targets = Self.uniqueLocalFileURLs(from: urls)
+        guard !targets.isEmpty else { return }
+        let browserToRefresh = targetBrowser ?? currentBrowser
+
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                () -> (succeeded: [URL], parents: Set<URL>, failures: [String]) in
+                var succeeded: [URL] = []
+                var parents = Set<URL>()
+                var failures: [String] = []
+                for url in targets {
+                    do {
+                        try QuickActionService.stripMetadata(at: url)
+                        succeeded.append(url)
+                        parents.insert(url.deletingLastPathComponent().standardizedFileURL)
+                    } catch {
+                        failures.append(String(localized: "“\(url.lastPathComponent)”：\(error.localizedDescription)"))
+                    }
+                }
+                return (succeeded, parents, failures)
+            }.value
+
+            guard let self else { return }
+            if !result.succeeded.isEmpty {
+                ThumbnailProvider.invalidate(urls: result.succeeded)
+                self.refreshDirectoriesAndExpandedSubtrees(result.parents, in: browserToRefresh)
+                self.onFileContentChanged?()
+            }
+            if !result.failures.isEmpty {
+                let joined = ListFormatter.localizedString(byJoining: result.failures)
+                self.presentError(String(localized: "无法清除图片元数据：\(joined)"))
+            }
+        }
+    }
+
+    func setDesktopWallpaper(_ entry: FileEntry, preferredWindow: NSWindow? = nil) {
+        setDesktopWallpaper(url: entry.url, preferredWindow: preferredWindow)
+    }
+
+    func setDesktopWallpaper(url: URL, preferredWindow: NSWindow? = nil) {
+        let screen = preferredWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first
+        do {
+            try QuickActionService.setDesktopWallpaper(url: url, screen: screen)
+        } catch {
+            presentError(String(localized: "无法设为桌面壁纸：\(error.localizedDescription)"))
+        }
     }
 
     /// ⌘V：若剪贴板处于有效剪切态则移动，有文件 URL 则拷贝，否则将图片/文本粘贴为文件。
@@ -681,7 +1016,7 @@ final class FileActions {
         guard let snapshot = FileClipboard.readPasteableSnapshot(from: pasteboard) else {
             if reportEmptyContent {
                 onClipboardChanged?()
-                presentError("剪贴板中没有可保存的图片或文本内容。")
+                presentError(String(localized: "剪贴板中没有可保存的图片或文本内容。"))
             }
             return false
         }
@@ -713,10 +1048,10 @@ final class FileActions {
             case nil:
                 if reportEmptyContent {
                     self.onClipboardChanged?()
-                    self.presentError("剪贴板中没有可保存的图片或文本内容。")
+                    self.presentError(String(localized: "剪贴板中没有可保存的图片或文本内容。"))
                 }
             case .failure(let error):
-                self.presentError("无法粘贴为文件：\(error.localizedDescription)")
+                self.presentError(String(localized: "无法粘贴为文件：\(error.localizedDescription)"))
             case .success((let destination, let payload)):
                 let entry = FileEntry(
                     url: destination,
@@ -729,7 +1064,7 @@ final class FileActions {
                     contentType: nil
                 )
                 browserToRefresh.refreshDirectory(directory, selecting: destination)
-                self.undoHistory.push("粘贴为文件") { [weak self] in
+                self.undoHistory.push(String(localized: "粘贴为文件")) { [weak self] in
                     self?.discard([destination], in: [directory], browser: browserToRefresh)
                 }
                 onCreated?(entry, payload.shouldBeginInlineRename)
@@ -796,7 +1131,7 @@ final class FileActions {
                             trashed.append((original: original, trashed: resolved))
                         }
                     } catch {
-                        failures.append("“\(original.lastPathComponent)”：\(error.localizedDescription)")
+                        failures.append(String(localized: "“\(original.lastPathComponent)”：\(error.localizedDescription)"))
                     }
                 }
                 return (trashed, failures)
@@ -808,12 +1143,13 @@ final class FileActions {
             }
             if !result.trashed.isEmpty {
                 let pairs = result.trashed
-                self.undoHistory.push("移到废纸篓") { [weak self] in
+                self.undoHistory.push(String(localized: "移到废纸篓")) { [weak self] in
                     self?.restoreTrashedBatch(pairs, browser: browserToRefresh)
                 }
             }
             if !result.failures.isEmpty {
-                self.presentError("以下项目无法移到废纸篓：\(result.failures.joined(separator: "、"))")
+                let joined = ListFormatter.localizedString(byJoining: result.failures)
+                self.presentError(String(localized: "以下项目无法移到废纸篓：\(joined)"))
             }
         }
     }
@@ -822,7 +1158,9 @@ final class FileActions {
     func deletePermanently(_ entries: [FileEntry], in targetBrowser: BrowserModel? = nil) {
         deleteURLsPermanently(
             entries.map(\.url),
-            title: entries.count == 1 ? "删除“\(entries[0].name)”" : "删除 \(entries.count) 个项目",
+            title: entries.count == 1
+                ? String(localized: "删除“\(entries[0].name)”")
+                : String(localized: "删除 \(entries.count) 个项目"),
             in: targetBrowser
         )
     }
@@ -835,7 +1173,7 @@ final class FileActions {
             options: []
         )) ?? []
         guard !items.isEmpty else { return }
-        deleteURLsPermanently(items, title: "清倒废纸篓", in: targetBrowser)
+        deleteURLsPermanently(items, title: String(localized: "清倒废纸篓"), in: targetBrowser)
     }
 
     private func deleteURLsPermanently(
@@ -867,7 +1205,7 @@ final class FileActions {
                     Result { try FileManager.default.removeItem(at: url) }
                 }
                 if case .failure(let error) = result {
-                    failures.append("“\(url.lastPathComponent)”：\(error.localizedDescription)")
+                    failures.append(String(localized: "“\(url.lastPathComponent)”：\(error.localizedDescription)"))
                 }
             }
 
@@ -875,9 +1213,9 @@ final class FileActions {
             if Task.isCancelled {
                 manager.finish(id: taskID, state: .cancelled)
             } else if !failures.isEmpty {
-                let message = failures.joined(separator: "、")
+                let message = ListFormatter.localizedString(byJoining: failures)
                 manager.finish(id: taskID, state: .failed, errorMessage: message)
-                self.presentError("以下项目未能彻底删除：\(message)")
+                self.presentError(String(localized: "以下项目未能彻底删除：\(message)"))
             } else {
                 manager.finish(id: taskID, state: .completed)
             }
@@ -891,17 +1229,184 @@ final class FileActions {
 
     // MARK: - Creation
 
+    struct NewFolderWithSelectionPlan: Equatable, Sendable {
+        let destinationParent: URL
+        let itemsToMove: [URL]
+    }
+
+    /// 为「用所选项目新建文件夹」生成纯函数规划：
+    /// 1. 过滤本地 file URL、排除根目录 `/` 并按标准化路径去重保序；
+    /// 2. 剔除同时被选中祖先目录覆盖的后代项，仅移动顶层项；
+    /// 3. 同目录取该父目录；跨目录取最深公共祖先并避免落入任何待移动目录内部。
+    nonisolated static func planNewFolderWithSelection(
+        targets: [URL],
+        anchorURL: URL
+    ) -> NewFolderWithSelectionPlan? {
+        let uniqueItems = uniqueLocalFileURLs(from: targets).filter { $0.path != "/" }
+        guard !uniqueItems.isEmpty else { return nil }
+
+        let topLevelItems = uniqueItems.filter { candidate in
+            !uniqueItems.contains { ancestor in
+                isStrictDescendantPath(candidate, of: ancestor)
+            }
+        }
+        guard !topLevelItems.isEmpty else { return nil }
+
+        var seenParents = Set<String>()
+        var uniqueParents: [URL] = []
+        for item in topLevelItems {
+            let parent = item.deletingLastPathComponent().standardizedFileURL
+            if seenParents.insert(parent.path).inserted {
+                uniqueParents.append(parent)
+            }
+        }
+
+        let candidateParent: URL
+        if uniqueParents.count == 1 {
+            candidateParent = uniqueParents[0]
+        } else {
+            var commonComponents = uniqueParents[0].pathComponents
+            for parent in uniqueParents.dropFirst() {
+                let components = parent.pathComponents
+                let limit = min(commonComponents.count, components.count)
+                var matchCount = 0
+                while matchCount < limit && commonComponents[matchCount] == components[matchCount] {
+                    matchCount += 1
+                }
+                commonComponents = Array(commonComponents.prefix(matchCount))
+            }
+            if commonComponents.isEmpty {
+                candidateParent = URL(fileURLWithPath: "/", isDirectory: true)
+            } else {
+                candidateParent = URL(
+                    fileURLWithPath: NSString.path(withComponents: commonComponents),
+                    isDirectory: true
+                ).standardizedFileURL
+            }
+        }
+
+        let fallsInsideItem: (URL) -> Bool = { dir in
+            topLevelItems.contains { item in
+                guard FileTransferEngine.isPlainDirectory(item) else { return false }
+                return isSameOrDescendantPath(dir, of: item)
+                    || FileTransferEngine.isSelfOrDescendant(source: item, destinationDirectory: dir)
+            }
+        }
+
+        let canonicalAnchor = canonicalItemURL(for: anchorURL)
+        var destinationParent = candidateParent
+        if fallsInsideItem(destinationParent) {
+            destinationParent = canonicalAnchor.deletingLastPathComponent()
+            while destinationParent.path != "/" && fallsInsideItem(destinationParent) {
+                destinationParent = destinationParent.deletingLastPathComponent().standardizedFileURL
+            }
+        }
+
+        return NewFolderWithSelectionPlan(
+            destinationParent: destinationParent,
+            itemsToMove: topLevelItems
+        )
+    }
+
     func createFolder(in directory: URL, in targetBrowser: BrowserModel? = nil) {
         let destination = Self.uniqueFolderURL(in: directory)
         let browserToRefresh = targetBrowser ?? currentBrowser
         do {
             try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
             browserToRefresh.refreshDirectory(directory, selecting: destination)
-            undoHistory.push("新建文件夹") { [weak self] in
+            undoHistory.push(String(localized: "新建文件夹")) { [weak self] in
                 self?.discard([destination], in: [directory], browser: browserToRefresh)
             }
         } catch {
-            presentError("无法新建文件夹：\(error.localizedDescription)")
+            presentError(String(localized: "无法新建文件夹：\(error.localizedDescription)"))
+        }
+    }
+
+    func createFolderWithSelection(
+        _ entries: [FileEntry],
+        anchorEntry: FileEntry,
+        in targetBrowser: BrowserModel? = nil,
+        onCreated: ((FileEntry) -> Void)? = nil
+    ) {
+        guard let plan = Self.planNewFolderWithSelection(
+            targets: entries.map(\.url),
+            anchorURL: anchorEntry.url
+        ) else {
+            return
+        }
+
+        let destinationParent = plan.destinationParent
+        let newFolderURL = Self.uniqueFolderURL(in: destinationParent)
+        let browserToRefresh = targetBrowser ?? currentBrowser
+
+        do {
+            try FileManager.default.createDirectory(at: newFolderURL, withIntermediateDirectories: false)
+        } catch {
+            presentError(String(localized: "无法新建文件夹：\(error.localizedDescription)"))
+            return
+        }
+
+        let itemsToMove = plan.itemsToMove
+        let sourceParents = Set(itemsToMove.map { $0.deletingLastPathComponent().standardizedFileURL })
+
+        Task { [weak self] in
+            let outcome = await Self.runDetachedCancellable {
+                await FileTransferEngine.execute(
+                    sources: itemsToMove,
+                    into: newFolderURL,
+                    mode: .move,
+                    autoRenameOnSameSource: false,
+                    onProgress: { _ in },
+                    resolveConflict: { _ in FileConflictDecision(resolution: .keepBoth, applyToAll: true) }
+                )
+            }
+
+            guard let self else { return }
+            if outcome.movedPairs.isEmpty {
+                try? FileManager.default.removeItem(at: newFolderURL)
+                if !outcome.failures.isEmpty {
+                    let joined = ListFormatter.localizedString(byJoining: outcome.failures)
+                    self.presentError(String(localized: "无法用所选项目新建文件夹：\(joined)"))
+                }
+                return
+            }
+
+            let affectedDirs = sourceParents.union([destinationParent])
+            if !outcome.movedPairs.isEmpty {
+                let movedPairs = outcome.movedPairs
+                let undoDirs = Array(affectedDirs)
+                self.undoHistory.push(String(localized: "用所选项目新建文件夹")) { [weak self] in
+                    self?.undoCreateFolderWithSelection(
+                        movedPairs: movedPairs,
+                        createdFolder: newFolderURL,
+                        affectedDirectories: undoDirs,
+                        browser: browserToRefresh
+                    )
+                }
+            }
+
+            self.refreshDirectoriesAndExpandedSubtrees(
+                affectedDirs,
+                in: browserToRefresh,
+                selecting: newFolderURL
+            )
+
+            let folderEntry = FileEntry(
+                url: newFolderURL,
+                name: newFolderURL.lastPathComponent,
+                isDirectory: true,
+                isPackage: false,
+                isHidden: newFolderURL.lastPathComponent.hasPrefix("."),
+                fileSize: nil,
+                modificationDate: .now,
+                contentType: .folder
+            )
+            onCreated?(folderEntry)
+
+            if !outcome.failures.isEmpty {
+                let joined = ListFormatter.localizedString(byJoining: outcome.failures)
+                self.presentError(String(localized: "部分项目未能移入新文件夹：\(joined)"))
+            }
         }
     }
 
@@ -921,7 +1426,7 @@ final class FileActions {
         let data = Data(template.defaultContents.utf8)
 
         guard FileManager.default.createFile(atPath: destination.path, contents: data, attributes: nil) else {
-            presentError("无法新建文件“\(destination.lastPathComponent)”。")
+            presentError(String(localized: "无法新建文件“\(destination.lastPathComponent)”。"))
             return
         }
 
@@ -936,7 +1441,7 @@ final class FileActions {
             contentType: nil
         )
         browserToRefresh.refreshDirectory(directory, selecting: destination)
-        undoHistory.push("新建文件") { [weak self] in
+        undoHistory.push(String(localized: "新建文件")) { [weak self] in
             self?.discard([destination], in: [directory], browser: browserToRefresh)
         }
         onCreated?(entry)
@@ -952,7 +1457,7 @@ final class FileActions {
         let manager = transferManager
         let taskID = manager.beginTask(
             kind: .compress,
-            title: "压缩“\(destination.lastPathComponent)”",
+            title: String(localized: "压缩“\(destination.lastPathComponent)”"),
             totalItems: urls.count,
             currentItemName: destination.lastPathComponent
         )
@@ -976,7 +1481,7 @@ final class FileActions {
             case .success:
                 manager.finish(id: taskID, state: .completed)
                 browserToRefresh.refreshDirectory(directory, selecting: destination)
-                self.undoHistory.push("压缩") { [weak self] in
+                self.undoHistory.push(String(localized: "压缩")) { [weak self] in
                     self?.discard([destination], in: [directory], browser: browserToRefresh)
                 }
             case .failure(let error):
@@ -984,7 +1489,7 @@ final class FileActions {
                     manager.finish(id: taskID, state: .cancelled)
                 } else {
                     manager.finish(id: taskID, state: .failed, errorMessage: error.localizedDescription)
-                    self.presentError("无法压缩：\(error.localizedDescription)")
+                    self.presentError(String(localized: "无法压缩：\(error.localizedDescription)"))
                 }
             }
         }
@@ -1003,7 +1508,7 @@ final class FileActions {
         let manager = transferManager
         let taskID = manager.beginTask(
             kind: .extract,
-            title: "解压“\(entry.name)”",
+            title: String(localized: "解压“\(entry.name)”"),
             totalItems: 1,
             currentItemName: entry.name
         )
@@ -1032,7 +1537,7 @@ final class FileActions {
                     manager.finish(id: taskID, state: .cancelled)
                 } else {
                     manager.finish(id: taskID, state: .failed, errorMessage: error.localizedDescription)
-                    self.presentError("无法解压“\(entry.name)”：\(error.localizedDescription)")
+                    self.presentError(String(localized: "无法解压“\(entry.name)”：\(error.localizedDescription)"))
                 }
             }
         }
@@ -1040,6 +1545,77 @@ final class FileActions {
     }
 
     // MARK: - Undo helpers
+
+    private func refreshDirectoriesAndExpandedSubtrees(
+        _ directories: some Sequence<URL>,
+        in browser: BrowserModel,
+        selecting: URL? = nil
+    ) {
+        let uniqueDirs = Set(directories.map(\.standardizedFileURL))
+        for dir in uniqueDirs {
+            DirectoryLoader.shared.invalidate(dir)
+            let selectInDir: URL? = {
+                guard let selecting,
+                      selecting.deletingLastPathComponent().hasSameFileLocation(as: dir)
+                else { return nil }
+                return selecting
+            }()
+            browser.refreshDirectory(dir, selecting: selectInDir)
+            if browser.expandedDirectories.contains(where: { $0.standardizedFileURL == dir }) {
+                browser.reloadExpandedSubtree(dir)
+            }
+        }
+    }
+
+    private func undoCreateFolderWithSelection(
+        movedPairs: [FileTransferEngine.MovedPair],
+        createdFolder: URL,
+        affectedDirectories: [URL],
+        browser: BrowserModel
+    ) {
+        Task { [weak self] in
+            let failures = await Task.detached(priority: .userInitiated) {
+                () -> [String] in
+                let fm = FileManager.default
+                var errors: [String] = []
+                for pair in movedPairs.reversed() {
+                    let sourceParent = pair.source.deletingLastPathComponent()
+                    guard Self.itemExistsWithoutFollowingSymlink(at: sourceParent),
+                          Self.itemExistsWithoutFollowingSymlink(at: pair.destination)
+                    else {
+                        continue
+                    }
+                    if Self.itemExistsWithoutFollowingSymlink(at: pair.source) {
+                        errors.append(String(localized: "“\(pair.source.lastPathComponent)”已被占用"))
+                        continue
+                    }
+                    do {
+                        if FileTransferEngine.isSameVolume(pair.destination, sourceParent) {
+                            try fm.moveItem(at: pair.destination, to: pair.source)
+                        } else {
+                            try fm.copyItem(at: pair.destination, to: pair.source)
+                            try fm.removeItem(at: pair.destination)
+                        }
+                    } catch {
+                        errors.append(String(localized: "“\(pair.destination.lastPathComponent)”：\(error.localizedDescription)"))
+                    }
+                }
+                if Self.itemExistsWithoutFollowingSymlink(at: createdFolder),
+                   let remaining = try? fm.contentsOfDirectory(atPath: createdFolder.path),
+                   remaining.isEmpty {
+                    try? fm.removeItem(at: createdFolder)
+                }
+                return errors
+            }.value
+
+            guard let self else { return }
+            self.refreshDirectoriesAndExpandedSubtrees(affectedDirectories, in: browser)
+            if !failures.isEmpty {
+                let joined = ListFormatter.localizedString(byJoining: failures)
+                self.presentError(String(localized: "无法完全撤销新建文件夹：\(joined)"))
+            }
+        }
+    }
 
     private func discard(_ urls: [URL], in directories: [URL], browser: BrowserModel) {
         Task {
@@ -1067,7 +1643,7 @@ final class FileActions {
                 browser.refreshDirectory(directory, selecting: original)
             }
         } catch {
-            presentError("无法撤销：\(error.localizedDescription)")
+            presentError(String(localized: "无法撤销：\(error.localizedDescription)"))
         }
     }
 
@@ -1089,7 +1665,7 @@ final class FileActions {
                             try fm.createDirectory(at: parent, withIntermediateDirectories: true)
                         }
                         if fm.fileExists(atPath: pair.source.path) {
-                            errors.append("“\(pair.source.lastPathComponent)”已被占用")
+                            errors.append(String(localized: "“\(pair.source.lastPathComponent)”已被占用"))
                             continue
                         }
                         if FileTransferEngine.isSameVolume(pair.destination, parent) {
@@ -1099,7 +1675,7 @@ final class FileActions {
                             try fm.removeItem(at: pair.destination)
                         }
                     } catch {
-                        errors.append("“\(pair.destination.lastPathComponent)”：\(error.localizedDescription)")
+                        errors.append(String(localized: "“\(pair.destination.lastPathComponent)”：\(error.localizedDescription)"))
                     }
                 }
                 return errors
@@ -1113,7 +1689,8 @@ final class FileActions {
                 }
             }
             if !failures.isEmpty {
-                self.presentError("无法完全撤销移动：\(failures.joined(separator: "、"))")
+                let joined = ListFormatter.localizedString(byJoining: failures)
+                self.presentError(String(localized: "无法完全撤销移动：\(joined)"))
             }
         }
     }
@@ -1128,14 +1705,14 @@ final class FileActions {
 
         for pair in pairs.reversed() {
             if fm.fileExists(atPath: pair.original.path) {
-                failures.append("“\(pair.original.lastPathComponent)”已被占用")
+                failures.append(String(localized: "“\(pair.original.lastPathComponent)”已被占用"))
                 continue
             }
             do {
                 try fm.moveItem(at: pair.trashed, to: pair.original)
                 directories.insert(pair.original.deletingLastPathComponent().standardizedFileURL)
             } catch {
-                failures.append("“\(pair.original.lastPathComponent)”：\(error.localizedDescription)")
+                failures.append(String(localized: "“\(pair.original.lastPathComponent)”：\(error.localizedDescription)"))
             }
         }
 
@@ -1144,18 +1721,68 @@ final class FileActions {
             browser.refreshDirectory(dir, selecting: firstInDir)
         }
         if !failures.isEmpty {
-            presentError("无法撤销：\(failures.joined(separator: "、"))")
+            let joined = ListFormatter.localizedString(byJoining: failures)
+            presentError(String(localized: "无法撤销：\(joined)"))
         }
     }
 
-    // MARK: - Naming helpers
+    // MARK: - Naming & Path helpers
+
+    /// 仅规范化父目录（及其最近存在祖先）的符号链接（统一 `/var`↔`/private/var`、`/tmp`↔`/private/tmp`），
+    /// 不跟随叶子项自身的符号链接。
+    nonisolated static func canonicalItemURL(for url: URL) -> URL {
+        let standardized = url.standardizedFileURL
+        guard standardized.path != "/" else { return standardized }
+
+        var probe = standardized.deletingLastPathComponent()
+        var suffixComponents: [String] = [standardized.lastPathComponent]
+        while probe.path != "/" && !itemExistsWithoutFollowingSymlink(at: probe) {
+            suffixComponents.append(probe.lastPathComponent)
+            probe = probe.deletingLastPathComponent()
+        }
+
+        var resolved = probe.resolvingSymlinksInPath().standardizedFileURL
+        for component in suffixComponents.reversed() {
+            resolved = resolved.appendingPathComponent(component)
+        }
+        return resolved.standardizedFileURL
+    }
+
+    /// 使用 lstat 语义判断路径本身是否存在，避免悬空符号链接被误判为不存在。
+    nonisolated static func itemExistsWithoutFollowingSymlink(at url: URL) -> Bool {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
+    }
+
+    nonisolated private static func uniqueLocalFileURLs(from urls: [URL]) -> [URL] {
+        var seen = Set<String>()
+        var result: [URL] = []
+        for url in urls where url.isFileURL {
+            let canonical = canonicalItemURL(for: url)
+            guard seen.insert(canonical.path).inserted else { continue }
+            result.append(canonical)
+        }
+        return result
+    }
+
+    nonisolated private static func isStrictDescendantPath(_ candidate: URL, of ancestor: URL) -> Bool {
+        let ancestorPath = ancestor.standardizedFileURL.path
+        let candidatePath = candidate.standardizedFileURL.path
+        guard candidatePath != ancestorPath else { return false }
+        let prefix = ancestorPath.hasSuffix("/") ? ancestorPath : ancestorPath + "/"
+        return candidatePath.hasPrefix(prefix)
+    }
+
+    nonisolated private static func isSameOrDescendantPath(_ candidate: URL, of ancestor: URL) -> Bool {
+        candidate.standardizedFileURL.path == ancestor.standardizedFileURL.path
+            || isStrictDescendantPath(candidate, of: ancestor)
+    }
 
     nonisolated static func uniqueCopyURL(for url: URL) -> URL {
         FileImport.uniqueCopyURL(for: url)
     }
 
     static func uniqueFolderURL(in directory: URL) -> URL {
-        let base = "未命名文件夹"
+        let base = String(localized: "未命名文件夹")
         var index = 1
         var result = directory.appendingPathComponent(base)
         while FileManager.default.fileExists(atPath: result.path) {

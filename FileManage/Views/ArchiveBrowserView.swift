@@ -164,7 +164,7 @@ struct ArchiveBrowserView: View {
                 Image(systemName: "doc.text.magnifyingglass")
                     .font(.system(size: 26))
                     .foregroundStyle(.tertiary)
-                Text(searchText.isEmpty ? "当前目录为空" : "没有匹配的文件")
+                Text(searchText.isEmpty ? String(localized: "当前目录为空") : String(localized: "没有匹配的文件"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -291,7 +291,7 @@ struct ArchiveBrowserView: View {
 
     private func previewEntry(_ item: ArchiveEntry) {
         isExtracting = true
-        statusBanner = "正在准备预览“\(item.name)”…"
+        statusBanner = String(localized: "正在准备预览“\(item.name)”…")
         Task {
             do {
                 let extracted = try await ArchiveBrowserService.extractToPreviewCache(
@@ -307,7 +307,7 @@ struct ArchiveBrowserView: View {
                 }
             } catch {
                 isExtracting = false
-                statusBanner = "无法预览：\(error.localizedDescription)"
+                statusBanner = String(localized: "无法预览：\(error.localizedDescription)")
             }
         }
     }
@@ -323,14 +323,14 @@ struct ArchiveBrowserView: View {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
-        panel.prompt = "提取到此处"
+        panel.prompt = String(localized: "提取到此处")
         guard panel.runModal() == .OK, let dir = panel.url else { return }
         extract(item, into: dir)
     }
 
     private func extract(_ item: ArchiveEntry, into directory: URL) {
         isExtracting = true
-        statusBanner = "正在提取“\(item.name)”…"
+        statusBanner = String(localized: "正在提取“\(item.name)”…")
         Task {
             do {
                 let output = try await ArchiveBrowserService.extractSingleFile(
@@ -339,10 +339,10 @@ struct ArchiveBrowserView: View {
                     into: directory
                 )
                 isExtracting = false
-                statusBanner = "已提取至 \(output.lastPathComponent)"
+                statusBanner = String(localized: "已提取至 \(output.lastPathComponent)")
             } catch {
                 isExtracting = false
-                statusBanner = "提取失败：\(error.localizedDescription)"
+                statusBanner = String(localized: "提取失败：\(error.localizedDescription)")
             }
         }
     }

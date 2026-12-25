@@ -52,7 +52,7 @@ enum FileImport {
         let base = ext.isEmpty ? url.lastPathComponent : (url.lastPathComponent as NSString).deletingPathExtension
 
         func candidate(_ index: Int) -> URL {
-            let suffix = index <= 1 ? " 副本" : " 副本 \(index)"
+            let suffix = index <= 1 ? String(localized: " 副本") : String(localized: " 副本 \(index)")
             let name = ext.isEmpty ? "\(base)\(suffix)" : "\(base)\(suffix).\(ext)"
             return directory.appendingPathComponent(name)
         }

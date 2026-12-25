@@ -39,7 +39,7 @@ enum CodeSyntaxHighlighter {
             case .markup: "HTML / XML"
             case .css: "CSS"
             case .sql: "SQL"
-            case .plain: "纯文本"
+            case .plain: String(localized: "纯文本")
             }
         }
 

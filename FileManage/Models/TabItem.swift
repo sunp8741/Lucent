@@ -69,9 +69,9 @@ final class TabItem: Identifiable {
     var title: String {
         if let root = browser.rootURL {
             let name = FileManager.default.displayName(atPath: root.path)
-            return name.isEmpty ? (root.lastPathComponent.isEmpty ? "根目录" : root.lastPathComponent) : name
+            return name.isEmpty ? (root.lastPathComponent.isEmpty ? String(localized: "根目录") : root.lastPathComponent) : name
         }
-        return "新标签页"
+        return String(localized: "新标签页")
     }
 
     var iconName: String {
