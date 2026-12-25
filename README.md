@@ -18,8 +18,6 @@
 
 ![Main Interface](docs/screenshot-main.png)
 
-> **Note:** **Lucent** is the open-source brand and release name for this project. To preserve existing preferences and bundle identity, the internal Xcode project and app bundle remain named `FileManage.xcodeproj` / `FileManage.app` (`dev.sunpeng.FileManage`).
-
 ---
 
 ## Features
