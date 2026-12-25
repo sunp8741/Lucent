@@ -39,8 +39,6 @@
 - **Built-in Content Preview (`Space`)**
   - Zero third-party dependencies — built entirely on Apple system frameworks:
     - **Images**, **PDF** (PDFKit continuous scrolling), **Word** (`doc`/`docx`/`rtf`), **Excel** (`xlsx`/`xlsm` multi-sheet tables), **Plain Text & Source Code** with syntax highlighting (including auto-formatted JSON), **Folders**, and fallback to system Quick Look (`QLPreviewView`).
-
-  ![Content Preview](docs/screenshot-preview.png)
 - **Archive Browser, Compression & Extraction**
   - Inspect archive contents directly without extracting first.
   - Compress files/folders into `.zip` with automatic conflict numbering; extract `zip`, `tar`, `tar.gz`, `tgz`, `tar.bz2`, `tbz2`, and `tar.xz` archives.
@@ -64,6 +62,26 @@
   - Full **English** and **Simplified Chinese (简体中文)** localization with in-app language switching.
   - Reorderable right-click context menu, customizable sidebar items and favorites, Full Disk Access status indicator, and optional takeover of other apps' *"Reveal in Finder"* requests.
   - Designed for **macOS 26 Liquid Glass** with clean native fallbacks on **macOS 15 Sequoia**.
+
+---
+
+## Screenshots
+
+| Dual-Pane Browsing (`⌥⌘D`) | Command Palette (`⌘K`) |
+| :---: | :---: |
+| ![Dual-Pane Mode](docs/screenshot-dual-pane.png) | ![Command Palette](docs/screenshot-command-palette.png) |
+
+| Release Space (Storage & Cleanup) | Built-in Code Preview (`Space`) |
+| :---: | :---: |
+| ![Release Space](docs/screenshot-release-space.png) | ![Content Preview](docs/screenshot-preview.png) |
+
+<details>
+<summary>More: Settings Panel (6-Section Sidebar)</summary>
+<br>
+
+![Settings Panel](docs/screenshot-settings.png)
+
+</details>
 
 ---
 

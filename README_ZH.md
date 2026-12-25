@@ -41,8 +41,6 @@
 - **内置内容预览（`Space`）**
   - 零第三方依赖，完全基于系统原生框架实现：
     - **图片**、**PDF**（PDFKit 连续分页浏览）、**Word**（`doc`/`docx`/`rtf` 富文本与表格）、**Excel**（`xlsx`/`xlsm` 多工作表表格）、**纯文本与代码**（语法高亮 + JSON 自动格式化）、**文件夹信息**，其余格式自动回退至系统 Quick Look（`QLPreviewView`）。
-
-  ![内容预览](docs/screenshot-preview.png)
 - **压缩包浏览、压缩与解压缩**
   - 无需解压即可直接浏览压缩包内部目录结构。
   - 右键一键压缩为 `.zip`（重名自动递增编号）；支持解压 `zip`、`tar`、`tar.gz`、`tgz`、`tar.bz2`、`tbz2`、`tar.xz`。
@@ -66,6 +64,26 @@
   - 内置**简体中文**与**English**双语本地化，可在设置中一键切换语言。
   - 右键菜单项可显隐与拖拽排序；边栏项目与收藏夹自由管理；支持完全磁盘访问权限状态检查，以及接管其他应用的「在访达中显示」请求。
   - 面向 **macOS 26 Liquid Glass** 设计，同时在 **macOS 15 Sequoia** 上提供原生降级体验。
+
+---
+
+## 界面预览
+
+| 双栏浏览模式（`⌥⌘D`） | 快速跳转命令面板（`⌘K`） |
+| :---: | :---: |
+| ![双栏模式](docs/screenshot-dual-pane.png) | ![命令面板](docs/screenshot-command-palette.png) |
+
+| 空间释放（磁盘分析与安全清理） | 内置代码语法高亮预览（`Space`） |
+| :---: | :---: |
+| ![空间释放](docs/screenshot-release-space.png) | ![代码预览](docs/screenshot-preview.png) |
+
+<details>
+<summary>更多：新版侧边栏设置页</summary>
+<br>
+
+![设置界面](docs/screenshot-settings.png)
+
+</details>
 
 ---
 
