@@ -33,6 +33,22 @@
         }
       }
     },
+    "# 已保存的工作区布局…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "# 已保存的工作区布局…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "# Saved workspace layouts..."
+          }
+        }
+      }
+    },
     "%@ %@（不触碰登录态与扩展）": {
       "localizations": {
         "zh-Hans": {
@@ -1117,6 +1133,118 @@
         }
       }
     },
+    "* 侧边栏个人收藏…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "* 侧边栏个人收藏…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "* Sidebar favorites..."
+          }
+        }
+      }
+    },
+    "12 类智能磁盘清理安全可控，配合局域网挂载与顶部菜单栏随时取用最近文件。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12 类智能磁盘清理安全可控，配合局域网挂载与顶部菜单栏随时取用最近文件。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean 12 smart storage categories safely with undo support, mount LAN servers, and access recent files from the menu bar."
+          }
+        }
+      }
+    },
+    "12 类智能释放空间": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12 类智能释放空间"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12-Category Smart Cleanup"
+          }
+        }
+      }
+    },
+    "12 类磁盘清理、局域网挂载与菜单栏常驻": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12 类磁盘清理、局域网挂载与菜单栏常驻"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12 cleanup categories, LAN mounts, and menu bar access"
+          }
+        }
+      }
+    },
+    "2 个标签页 · 双栏": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 个标签页 · 双栏"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 tabs · Dual Pane"
+          }
+        }
+      }
+    },
+    "2 个标签页 · 画廊视图": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 个标签页 · 画廊视图"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 tabs · Gallery View"
+          }
+        }
+      }
+    },
+    "3 个标签页 · 含双栏": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 个标签页 · 含双栏"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 tabs · With Dual Pane"
+          }
+        }
+      }
+    },
     "90 天未动过": {
       "localizations": {
         "zh-Hans": {
@@ -1161,6 +1289,22 @@
         }
       }
     },
+    "> 双栏 / 新建 / 检查器…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "> 双栏 / 新建 / 检查器…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "> Dual Pane / New / Inspector..."
+          }
+        }
+      }
+    },
     "> 操作  @ 标签  # 工作区  * 收藏": {
       "localizations": {
         "zh-Hans": {
@@ -1173,6 +1317,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "> Actions  @ Tabs  # Workspaces  * Favorites"
+          }
+        }
+      }
+    },
+    "@ 已打开的标签页…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@ 已打开的标签页…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@ Open tabs..."
           }
         }
       }
@@ -1253,6 +1413,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "App Leftovers"
+          }
+        }
+      }
+    },
+    "Bonjour 发现 SMB/WebDAV/FTP，菜单栏常驻最近文件": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bonjour 发现 SMB/WebDAV/FTP，菜单栏常驻最近文件"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bonjour discovery for SMB/WebDAV/FTP plus menu bar recent files"
           }
         }
       }
@@ -1513,6 +1689,22 @@
         }
       }
     },
+    "Lucent 1.0 亮点": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lucent 1.0 亮点"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lucent 1.0 Highlights"
+          }
+        }
+      }
+    },
     "Markdown (.md)": {
       "localizations": {
         "zh-Hans": {
@@ -1577,6 +1769,22 @@
         }
       }
     },
+    "Quick Look 回退": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Look 回退"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Look Fallback"
+          }
+        }
+      }
+    },
     "QuickLook 缩略图缓存": {
       "localizations": {
         "zh-Hans": {
@@ -1637,6 +1845,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Spotlight Index"
+          }
+        }
+      }
+    },
+    "Spotlight 索引 + 实时遍历，支持按访达标签与种类筛选": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spotlight 索引 + 实时遍历，支持按访达标签与种类筛选"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spotlight index + live traversal with Finder tag and kind filters"
           }
         }
       }
@@ -2089,6 +2313,22 @@
         }
       }
     },
+    "~/Code/Lucent · 双栏": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/Code/Lucent · 双栏"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/Code/Lucent · Dual Pane"
+          }
+        }
+      }
+    },
     "· 仅显示前 2 MB": {
       "localizations": {
         "zh-Hans": {
@@ -2265,6 +2505,22 @@
         }
       }
     },
+    "上一步": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一步"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous"
+          }
+        }
+      }
+    },
     "上次打开": {
       "localizations": {
         "zh-Hans": {
@@ -2309,6 +2565,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Next Tab"
+          }
+        }
+      }
+    },
+    "下一步": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一步"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next"
           }
         }
       }
@@ -2485,6 +2757,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "A native file manager built for macOS 15 and later"
+          }
+        }
+      }
+    },
+    "专为 macOS 原生打造的轻快文件管理器，点击下方卡片可直达对应亮点。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "专为 macOS 原生打造的轻快文件管理器，点击下方卡片可直达对应亮点。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A fast native file manager built for macOS. Click any card below to jump straight to that highlight."
           }
         }
       }
@@ -2953,6 +3241,22 @@
         }
       }
     },
+    "体验快速跳转": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "体验快速跳转"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Quick Jump"
+          }
+        }
+      }
+    },
     "你可以随时重新查找可清理项目": {
       "localizations": {
         "zh-Hans": {
@@ -3105,6 +3409,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Save"
+          }
+        }
+      }
+    },
+    "保存多标签与双栏项目现场，下次一键完整恢复": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存多标签与双栏项目现场，下次一键完整恢复"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save multi-tab and dual-pane layouts and restore them in one click"
           }
         }
       }
@@ -3269,6 +3589,22 @@
         }
       }
     },
+    "免解压目录树预览": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "免解压目录树预览"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive Tree Without Extracting"
+          }
+        }
+      }
+    },
     "全局": {
       "localizations": {
         "zh-Hans": {
@@ -3297,6 +3633,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quick Jump Shortcut"
+          }
+        }
+      }
+    },
+    "全局快速跳转 & 双引擎搜索": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局快速跳转 & 双引擎搜索"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global Quick Jump & Dual-Engine Search"
           }
         }
       }
@@ -3589,6 +3941,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "When off, the tab bar only appears when multiple tabs are open."
+          }
+        }
+      }
+    },
+    "关闭引导": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭引导"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Guide"
           }
         }
       }
@@ -4069,6 +4437,22 @@
         }
       }
     },
+    "切换焦点": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换焦点"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch Focus"
+          }
+        }
+      }
+    },
     "切换窗口底部层级路径面包屑": {
       "localizations": {
         "zh-Hans": {
@@ -4449,6 +4833,22 @@
         }
       }
     },
+    "前往释放空间": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往释放空间"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Release Space"
+          }
+        }
+      }
+    },
     "前缀": {
       "localizations": {
         "zh-Hans": {
@@ -4461,6 +4861,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Prefix"
+          }
+        }
+      }
+    },
+    "前缀精准直达": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前缀精准直达"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prefix-Filtered Jump"
           }
         }
       }
@@ -4665,6 +5081,22 @@
         }
       }
     },
+    "区分「可放心清除」与「由你决定」，安全护航且支持撤销": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "区分「可放心清除」与「由你决定」，安全护航且支持撤销"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separates Safe to Clean from Review items with safety guards and undo"
+          }
+        }
+      }
+    },
     "升序": {
       "localizations": {
         "zh-Hans": {
@@ -4777,6 +5209,54 @@
         }
       }
     },
+    "原生多格式预览": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生多格式预览"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multi-Format Preview"
+          }
+        }
+      }
+    },
+    "原生渲染": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生渲染"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native Render"
+          }
+        }
+      }
+    },
+    "原生简介检查器": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生简介检查器"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native Inspector"
+          }
+        }
+      }
+    },
     "双栏不可用": {
       "localizations": {
         "zh-Hans": {
@@ -4789,6 +5269,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unavailable in Dual Pane"
+          }
+        }
+      }
+    },
+    "双栏与工作区": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "双栏与工作区"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dual Pane & Workspaces"
+          }
+        }
+      }
+    },
+    "双栏并排 & 多标签工作区": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "双栏并排 & 多标签工作区"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Side-by-Side Dual Pane & Workspaces"
+          }
+        }
+      }
+    },
+    "双栏并排整理": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "双栏并排整理"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dual-Pane Browsing"
           }
         }
       }
@@ -5049,6 +5577,22 @@
         }
       }
     },
+    "可放心清除 · 14.6 GB": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可放心清除 · 14.6 GB"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safe to Clean · 14.6 GB"
+          }
+        }
+      }
+    },
     "可清除这么多": {
       "localizations": {
         "zh-Hans": {
@@ -5097,6 +5641,22 @@
         }
       }
     },
+    "可用 · Macintosh HD": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可用 · Macintosh HD"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Available · Macintosh HD"
+          }
+        }
+      }
+    },
     "可用，%@ 共 %@ · 已用 %@": {
       "localizations": {
         "zh-Hans": {
@@ -5109,6 +5669,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "available of %2$@ on %1$@ · %3$@ used"
+          }
+        }
+      }
+    },
+    "可编辑路径栏": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可编辑路径栏"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editable Path Bar"
+          }
+        }
+      }
+    },
+    "可释放空间": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可释放空间"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reclaimable Space"
           }
         }
       }
@@ -5509,6 +6101,22 @@
         }
       }
     },
+    "四视图按目录记忆": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "四视图按目录记忆"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per-Folder View Memory"
+          }
+        }
+      }
+    },
     "回车键行为": {
       "localizations": {
         "zh-Hans": {
@@ -5537,6 +6145,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Icons / List / Columns / Gallery View"
+          }
+        }
+      }
+    },
+    "图标/列表/分栏/画廊独立记忆，列表支持就地展开目录": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图标/列表/分栏/画廊独立记忆，列表支持就地展开目录"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icons, List (inline expand), Columns, and Gallery remembered per folder"
           }
         }
       }
@@ -5617,6 +6241,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Images"
+          }
+        }
+      }
+    },
+    "图片、PDF、Word、Excel、代码高亮与压缩包免解压查看": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片、PDF、Word、Excel、代码高亮与压缩包免解压查看"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Images, PDF, Word, Excel, syntax-highlighted code, and archive trees"
           }
         }
       }
@@ -5877,6 +6517,22 @@
         }
       }
     },
+    "在设置中检查完全磁盘访问权限，或接管「在访达中显示」": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在设置中检查完全磁盘访问权限，或接管「在访达中显示」"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check Full Disk Access or take over Reveal in Finder in Settings"
+          }
+        }
+      }
+    },
     "在访达中打开": {
       "localizations": {
         "zh-Hans": {
@@ -6061,6 +6717,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Multiple items would be renamed to \"%@\". Adjust the rule."
+          }
+        }
+      }
+    },
+    "多工作表 Excel": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多工作表 Excel"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multi-Sheet Excel"
+          }
+        }
+      }
+    },
+    "多格式内置预览、免解压看包与批量处理": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多格式内置预览、免解压看包与批量处理"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in multi-format preview, archive browsing, and batch tools"
+          }
+        }
+      }
+    },
+    "多选悬浮批量重命名、右键图片处理与剪贴板粘贴存文件": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多选悬浮批量重命名、右键图片处理与剪贴板粘贴存文件"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Floating multi-select batch rename, image actions, and paste as file"
           }
         }
       }
@@ -6675,6 +7379,22 @@
         }
       }
     },
+    "局域网 & 菜单栏": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "局域网 & 菜单栏"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LAN & Menu Bar"
+          }
+        }
+      }
+    },
     "局域网服务器": {
       "localizations": {
         "zh-Hans": {
@@ -6703,6 +7423,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Workspaces"
+          }
+        }
+      }
+    },
+    "工作区一键还原": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区一键还原"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One-Click Workspaces"
           }
         }
       }
@@ -6755,6 +7491,38 @@
         }
       }
     },
+    "左右双栏高效对照整理，按目录记住视图与排序，工作区一键还原整套项目布局。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左右双栏高效对照整理，按目录记住视图与排序，工作区一键还原整套项目布局。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare and organize folders side by side, remember view modes per folder, and restore full workspace layouts in one click."
+          }
+        }
+      }
+    },
+    "左右并排浏览与四种视图，工作区一键还原": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左右并排浏览与四种视图，工作区一键还原"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Side-by-side panes, 4 view modes, and instant workspace restore"
+          }
+        }
+      }
+    },
     "左右并排浏览两个目录": {
       "localizations": {
         "zh-Hans": {
@@ -6767,6 +7535,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Browse two folders side by side"
+          }
+        }
+      }
+    },
+    "左右独立路径与拖拽互传，按 Tab 瞬间切换活动栏": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左右独立路径与拖拽互传，按 Tab 瞬间切换活动栏"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Independent paths and drag-and-drop; press Tab to switch active pane"
           }
         }
       }
@@ -7377,6 +8161,22 @@
         }
       }
     },
+    "已选 3 项 · 4.2 MB": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选 3 项 · 4.2 MB"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 selected · 4.2 MB"
+          }
+        }
+      }
+    },
     "已选择 %lld 个项目": {
       "localizations": {
         "zh-Hans": {
@@ -7597,6 +8397,22 @@
         }
       }
     },
+    "开发工作区": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发工作区"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dev Workspace"
+          }
+        }
+      }
+    },
     "开发者缓存": {
       "localizations": {
         "zh-Hans": {
@@ -7657,6 +8473,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enable Dual Pane (⌥⌘D)"
+          }
+        }
+      }
+    },
+    "开启双栏试试": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启双栏试试"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Dual Pane"
+          }
+        }
+      }
+    },
+    "开始使用": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始使用"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get Started"
+          }
+        }
+      }
+    },
+    "开始探索": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始探索"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Tour"
           }
         }
       }
@@ -7833,6 +8697,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "No folders are monitored. Click \"Add Folder…\" to begin, or \"Restore Defaults\" for Downloads and Documents."
+          }
+        }
+      }
+    },
+    "当前焦点：右栏（图标视图）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前焦点：右栏（图标视图）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active Focus: Right Pane (Icons)"
+          }
+        }
+      }
+    },
+    "当前焦点：左栏（列表就地展开）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前焦点：左栏（列表就地展开）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active Focus: Left Pane (Inline List)"
           }
         }
       }
@@ -8117,6 +9013,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quick Access"
+          }
+        }
+      }
+    },
+    "快速跳转": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快速跳转"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Jump"
           }
         }
       }
@@ -8425,6 +9337,22 @@
         }
       }
     },
+    "打开简介检查器": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开简介检查器"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Inspector"
+          }
+        }
+      }
+    },
     "打开选中项": {
       "localizations": {
         "zh-Hans": {
@@ -8485,6 +9413,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scan Complete"
+          }
+        }
+      }
+    },
+    "批量操作": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "批量操作"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batch Tools"
           }
         }
       }
@@ -9401,6 +10345,22 @@
         }
       }
     },
+    "效率工具箱": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "效率工具箱"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Productivity Toolbox"
+          }
+        }
+      }
+    },
     "数月未打开": {
       "localizations": {
         "zh-Hans": {
@@ -9829,6 +10789,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "New Window"
+          }
+        }
+      }
+    },
+    "新手引导": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新手引导"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome Guide"
+          }
+        }
+      }
+    },
+    "新手引导…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新手引导…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome Guide..."
           }
         }
       }
@@ -10601,6 +11593,22 @@
         }
       }
     },
+    "日常整理": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日常整理"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daily Cleanup"
+          }
+        }
+      }
+    },
     "日志与诊断报告": {
       "localizations": {
         "zh-Hans": {
@@ -10997,6 +12005,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Smart Cleanup · %@"
+          }
+        }
+      }
+    },
+    "智能清理、局域网与深度集成": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能清理、局域网与深度集成"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Cleanup, LAN & Deep Integration"
+          }
+        }
+      }
+    },
+    "智能清理与集成": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能清理与集成"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Cleanup & Integration"
           }
         }
       }
@@ -12065,6 +13105,22 @@
         }
       }
     },
+    "模糊直达高频目录、标签、工作区与常用操作": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模糊直达高频目录、标签、工作区与常用操作"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuzzy jump to frequent folders, tabs, workspaces, and actions"
+          }
+        }
+      }
+    },
     "橙色": {
       "localizations": {
         "zh-Hans": {
@@ -12077,6 +13133,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Orange"
+          }
+        }
+      }
+    },
+    "欢迎": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "欢迎"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome"
+          }
+        }
+      }
+    },
+    "欢迎使用 Lucent": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "欢迎使用 Lucent"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome to Lucent"
           }
         }
       }
@@ -12781,6 +13869,22 @@
         }
       }
     },
+    "清理与集成": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理与集成"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleanup & Integration"
+          }
+        }
+      }
+    },
     "清理未完成：%@": {
       "localizations": {
         "zh-Hans": {
@@ -13021,6 +14125,22 @@
         }
       }
     },
+    "点击上方胶囊或键入 > @ # *，按访问频次排序": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击上方胶囊或键入 > @ # *，按访问频次排序"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click pills above or type > @ # *, ranked by visit frecency"
+          }
+        }
+      }
+    },
     "点击录制新的快捷键": {
       "localizations": {
         "zh-Hans": {
@@ -13085,6 +14205,22 @@
         }
       }
     },
+    "独立双引擎搜索": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "独立双引擎搜索"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dual-Engine Search"
+          }
+        }
+      }
+    },
     "用命令打开": {
       "localizations": {
         "zh-Hans": {
@@ -13145,6 +14281,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Home folder cannot be deleted"
+          }
+        }
+      }
+    },
+    "用户文件": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用户文件"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "User Files"
           }
         }
       }
@@ -14041,6 +15193,38 @@
         }
       }
     },
+    "系统数据": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统数据"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Data"
+          }
+        }
+      }
+    },
+    "系统深度集成": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统深度集成"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deep macOS Integration"
+          }
+        }
+      }
+    },
     "系统设置…": {
       "localizations": {
         "zh-Hans": {
@@ -14665,6 +15849,38 @@
         }
       }
     },
+    "设计稿": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设计稿"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Designs"
+          }
+        }
+      }
+    },
+    "设计素材": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设计素材"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Design Assets"
+          }
+        }
+      }
+    },
     "访达": {
       "localizations": {
         "zh-Hans": {
@@ -14677,6 +15893,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Finder"
+          }
+        }
+      }
+    },
+    "访达彩色标签、文件夹递归大小与 SHA-256 校验值": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访达彩色标签、文件夹递归大小与 SHA-256 校验值"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder color tags, recursive folder size, and SHA-256 checksums"
           }
         }
       }
@@ -14757,6 +15989,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Details"
+          }
+        }
+      }
+    },
+    "语法高亮 · JSON 格式化": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语法高亮 · JSON 格式化"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syntax Highlight · JSON Format"
           }
         }
       }
@@ -15029,6 +16277,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Skip .git, node_modules, Pods, .build, target, and similar build folders"
+          }
+        }
+      }
+    },
+    "跳过引导": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过引导"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip Tour"
           }
         }
       }
@@ -15317,6 +16581,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connection timed out. Please try again."
+          }
+        }
+      }
+    },
+    "连续分页 PDF": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连续分页 PDF"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuous PDF"
           }
         }
       }
@@ -15785,6 +17065,22 @@
         }
       }
     },
+    "重新浏览 Lucent 特色亮点与交互指南": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新浏览 Lucent 特色亮点与交互指南"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisit Lucent highlights and interactive feature guide"
+          }
+        }
+      }
+    },
     "重试": {
       "localizations": {
         "zh-Hans": {
@@ -15817,6 +17113,22 @@
         }
       }
     },
+    "键入关键词瞬间直达高频目录、标签与操作，搭配独立双引擎搜索全盘定位文件。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "键入关键词瞬间直达高频目录、标签与操作，搭配独立双引擎搜索全盘定位文件。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jump to frequent folders, tabs, and actions in milliseconds, paired with a dedicated dual-engine search window."
+          }
+        }
+      }
+    },
     "长期未改动的依赖与构建目录": {
       "localizations": {
         "zh-Hans": {
@@ -15845,6 +17157,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Descending"
+          }
+        }
+      }
+    },
+    "随时聚焦地址栏，直接输入或粘贴路径快速跳转": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随时聚焦地址栏，直接输入或粘贴路径快速跳转"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus the path bar anytime to type or paste a destination path"
           }
         }
       }
@@ -16021,6 +17349,70 @@
         }
       }
     },
+    "零依赖内置预览 & 效率工具箱": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "零依赖内置预览 & 效率工具箱"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zero-Dependency Preview & Toolbox"
+          }
+        }
+      }
+    },
+    "零依赖预览与工具": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "零依赖预览与工具"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zero-Dependency Preview"
+          }
+        }
+      }
+    },
+    "零第三方依赖直接预览文档、代码与压缩包，并内置批量重命名、图片处理与简介检查器。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "零第三方依赖直接预览文档、代码与压缩包，并内置批量重命名、图片处理与简介检查器。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview documents, code, and archives with zero third-party dependencies, plus batch rename, image actions, and native inspector."
+          }
+        }
+      }
+    },
+    "零第三方依赖，支持 PDF、Word、Excel 与 Markdown 即开即看。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "零第三方依赖，支持 PDF、Word、Excel 与 Markdown 即开即看。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zero external dependencies: preview PDF, Word, Excel, and Markdown instantly."
+          }
+        }
+      }
+    },
     "非标准应用目录中的应用包不可自动移除": {
       "localizations": {
         "zh-Hans": {
@@ -16065,6 +17457,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Audio"
+          }
+        }
+      }
+    },
+    "顶部菜单栏最近文件": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顶部菜单栏最近文件"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menu Bar Recent Files"
           }
         }
       }
@@ -16129,6 +17537,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Preview"
+          }
+        }
+      }
+    },
+    "预览与工具": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览与工具"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview & Tools"
+          }
+        }
+      }
+    },
+    "高频": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高频"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frequent"
           }
         }
       }

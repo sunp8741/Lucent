@@ -35,6 +35,7 @@ struct BrowserCommandActions {
     var goUp: () -> Void = {}
     var goToFolder: () -> Void = {}
     var toggleCommandPalette: () -> Void = {}
+    var showOnboarding: () -> Void = {}
     var editLocation: () -> Void = {}
     var connectToServer: () -> Void = {}
     var goHome: () -> Void = {}
@@ -338,6 +339,16 @@ struct FileManageCommands: Commands {
                 }
                 .keyboardShortcut(KeyEquivalent(Character("\(index)")), modifiers: [.command])
                 .disabled(actions == nil)
+            }
+        }
+
+        CommandGroup(replacing: .help) {
+            Button("新手引导…") {
+                if let actions {
+                    actions.showOnboarding()
+                } else {
+                    AppWindows.shared.presentOnboarding()
+                }
             }
         }
     }

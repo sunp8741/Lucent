@@ -44,13 +44,16 @@ struct ContentView: View {
         } detail: {
             DetailView()
         }
-        .focusedSceneValue(\.browserActions, commandActions)
+        .focusedSceneValue(\.browserActions, app.isOnboardingPresented ? nil : commandActions)
         .background(
             CommandPaletteWindowMonitor(app: app)
                 .frame(width: 0, height: 0)
         )
         .overlay {
             CommandPaletteOverlay()
+        }
+        .overlay {
+            OnboardingOverlay()
         }
         .sheet(item: $app.batchRenamingContext) { context in
             BatchRenameSheet(entries: context.entries) { rule in
@@ -190,6 +193,10 @@ struct ContentView: View {
         .onAppear {
             syncSidebarSelection()
             syncPreviewSelection()
+            let targetApp = app
+            DispatchQueue.main.async { [weak targetApp] in
+                targetApp?.presentOnboardingIfNeeded()
+            }
         }
         .onChange(of: watchedDirectories, initial: true) { _, directories in
             app.updateWatchedDirectories(directories)
@@ -218,7 +225,8 @@ struct ContentView: View {
     }
 
     private var hasActiveOverlay: Bool {
-        app.isCommandPalettePresented
+        app.isOnboardingPresented
+            || app.isCommandPalettePresented
             || app.renamingContext != nil
             || app.batchRenamingContext != nil
             || app.isGoToFolderPresented
@@ -320,6 +328,7 @@ struct ContentView: View {
             result.undoLastAction = { app.actions.undoLastAction() }
             result.search = { SearchWindowManager.shared.show(for: app) }
             result.toggleCommandPalette = { app.toggleCommandPalette() }
+            result.showOnboarding = { app.presentOnboarding() }
             result.goToFolder = { app.presentGoToFolder() }
             result.connectToServer = { app.presentConnectToServer() }
             result.goHome = {
@@ -430,6 +439,7 @@ struct ContentView: View {
         result.goUp = { browser.focusPreviousColumn() }
         result.goToFolder = { app.presentGoToFolder() }
         result.toggleCommandPalette = { app.toggleCommandPalette() }
+        result.showOnboarding = { app.presentOnboarding() }
         result.editLocation = { app.requestPathBarEdit() }
         result.connectToServer = { app.presentConnectToServer() }
 

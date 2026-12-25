@@ -217,6 +217,7 @@ final class AppSettings {
         static let showStatusBarIcon = "settings.showStatusBarIcon"
         static let statusBarMonitoredPaths = "settings.statusBarMonitoredPaths"
         static let appLanguage = "settings.appLanguage"
+        static let hasCompletedOnboarding = "settings.hasCompletedOnboarding"
         static let appleLanguages = "AppleLanguages"
     }
 
@@ -365,6 +366,10 @@ final class AppSettings {
         didSet { defaults.set(showSidebarTags, forKey: Keys.showSidebarTags) }
     }
 
+    var hasCompletedOnboarding: Bool {
+        didSet { defaults.set(hasCompletedOnboarding, forKey: Keys.hasCompletedOnboarding) }
+    }
+
     var showStatusBarIcon: Bool {
         didSet {
             defaults.set(showStatusBarIcon, forKey: Keys.showStatusBarIcon)
@@ -451,6 +456,7 @@ final class AppSettings {
         self.showStatusBar = defaults.object(forKey: Keys.showStatusBar) as? Bool ?? true
         self.showInspector = defaults.object(forKey: Keys.showInspector) as? Bool ?? false
         self.showSidebarTags = defaults.object(forKey: Keys.showSidebarTags) as? Bool ?? true
+        self.hasCompletedOnboarding = defaults.object(forKey: Keys.hasCompletedOnboarding) as? Bool ?? false
         self.showStatusBarIcon = defaults.object(forKey: Keys.showStatusBarIcon) as? Bool ?? true
         let initialStatusBarPaths: [String]
         if let stored = defaults.stringArray(forKey: Keys.statusBarMonitoredPaths) {

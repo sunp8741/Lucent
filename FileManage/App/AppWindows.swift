@@ -21,9 +21,15 @@ final class AppWindows {
         weak var appState: AppState?
     }
 
+    enum PendingAction: Equatable {
+        case externalOpen(URL)
+        case onboarding
+    }
+
     private var entries: [Entry] = []
     private weak var settingsWindow: NSWindow?
     private var pendingURL: URL?
+    private var pendingOnboarding = false
     private var lastRequest: (url: URL, time: Date)?
     private var closeObserver: NSObjectProtocol?
 
@@ -70,13 +76,41 @@ final class AppWindows {
         entries.removeAll { $0.window == nil || $0.appState == nil || $0.window === window }
         entries.append(Entry(window: window, appState: appState))
 
-        guard let url = pendingURL else { return }
-        pendingURL = nil
-        // 等窗口完成第一次布局，再让新窗口响应导航请求。
-        DispatchQueue.main.async { [weak appState, weak window] in
-            guard let appState else { return }
-            appState.handleExternalOpen([url], in: window)
+        guard let action = consumeNextPendingAction() else { return }
+        switch action {
+        case .externalOpen(let url):
+            // 等窗口完成第一次布局，再让新窗口响应导航请求。
+            DispatchQueue.main.async { [weak appState, weak window] in
+                guard let appState else { return }
+                appState.handleExternalOpen([url], in: window)
+            }
+        case .onboarding:
+            DispatchQueue.main.async { [weak appState, weak window] in
+                guard let appState else { return }
+                window?.makeKeyAndOrderFront(nil)
+                appState.presentOnboarding()
+            }
         }
+    }
+
+    /// 消费下一条待投递给新主窗口的动作：`pendingURL` 严格优先于 `pendingOnboarding`，避免并发派发。
+    func consumeNextPendingAction() -> PendingAction? {
+        if let url = pendingURL {
+            pendingURL = nil
+            pendingOnboarding = false
+            return .externalOpen(url)
+        }
+        if pendingOnboarding {
+            pendingOnboarding = false
+            return .onboarding
+        }
+        return nil
+    }
+
+    func resetPendingActionsForTesting() {
+        pendingURL = nil
+        pendingOnboarding = false
+        lastRequest = nil
     }
 
     func unregister(window: NSWindow) {
@@ -96,6 +130,7 @@ final class AppWindows {
             return
         }
         lastRequest = (url, Date())
+        OnboardingAutoPresentGate.suppress()
 
         if let match = entry(for: window), let appState = match.appState {
             if let targetWindow = match.window, targetWindow.isMiniaturized {
@@ -105,10 +140,11 @@ final class AppWindows {
             return
         }
 
-        // 所有窗口都已关闭：记下请求，新建窗口后由 register 投递。
+        // 所有窗口都已关闭：记下请求并取消待投递的新手引导，新建窗口后由 register 投递。
+        pendingOnboarding = false
         pendingURL = url
         openNewWindow?()
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp?.activate(ignoringOtherApps: true)
     }
 
     func appState(for window: NSWindow?) -> AppState? {
@@ -120,7 +156,7 @@ final class AppWindows {
     }
 
     func openMainWindow() {
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp?.activate(ignoringOtherApps: true)
         if let target = entry(for: nil)?.window {
             if target.isMiniaturized {
                 target.deminiaturize(nil)
@@ -142,11 +178,26 @@ final class AppWindows {
         handleExternalOpen([url])
     }
 
+    func presentOnboarding() {
+        NSApp?.activate(ignoringOtherApps: true)
+        if let match = entry(for: nil), let targetWindow = match.window, let appState = match.appState {
+            if targetWindow.isMiniaturized {
+                targetWindow.deminiaturize(nil)
+            }
+            targetWindow.makeKeyAndOrderFront(nil)
+            appState.presentOnboarding()
+            return
+        }
+        guard let openNewWindow else { return }
+        pendingOnboarding = true
+        openNewWindow()
+    }
+
     func openSettings(section: SettingsSection? = nil) {
         if let section {
             SettingsRouter.shared.selectedSection = section
         }
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp?.activate(ignoringOtherApps: true)
 
         if let settingsWindow, settingsWindow.isVisible || settingsWindow.isMiniaturized {
             if settingsWindow.isMiniaturized {
@@ -159,7 +210,7 @@ final class AppWindows {
         if let openSettingsWindow {
             openSettingsWindow()
         } else {
-            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+            NSApp?.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
         }
     }
 
@@ -168,10 +219,10 @@ final class AppWindows {
         if let window, let match = live.first(where: { $0.window === window }) {
             return match
         }
-        if let key = NSApp.keyWindow, let match = live.first(where: { $0.window === key }) {
+        if let key = NSApp?.keyWindow, let match = live.first(where: { $0.window === key }) {
             return match
         }
-        if let main = NSApp.mainWindow, let match = live.first(where: { $0.window === main }) {
+        if let main = NSApp?.mainWindow, let match = live.first(where: { $0.window === main }) {
             return match
         }
         return live.last

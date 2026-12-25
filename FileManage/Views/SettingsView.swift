@@ -667,6 +667,11 @@ private struct ShortcutsAndAboutPane: View {
                             .foregroundStyle(.tertiary)
                     }
                     Spacer()
+
+                    Button("新手引导…") {
+                        AppWindows.shared.presentOnboarding()
+                    }
+                    .controlSize(.small)
                 }
                 .padding(.vertical, 4)
             }

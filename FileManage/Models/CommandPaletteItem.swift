@@ -78,6 +78,7 @@ enum CommandPaletteActionID: String, CaseIterable, Hashable, Sendable {
     case toggleStatusBar
     case refresh
     case openSettings
+    case showOnboarding
 }
 
 /// 强类型执行载荷。

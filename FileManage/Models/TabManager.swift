@@ -16,9 +16,12 @@ final class TabManager {
 
     /// 当活动标签发生变化时的回调通知（用于清理预览等全局状态）。
     @ObservationIgnored var onActiveTabChanged: ((TabItem) -> Void)?
+    @ObservationIgnored private let settings: AppSettings
 
-    init(initialURL: URL) {
-        let firstTab = TabItem(url: initialURL)
+    init(initialURL: URL, settings: AppSettings? = nil) {
+        let resolvedSettings = settings ?? .shared
+        self.settings = resolvedSettings
+        let firstTab = TabItem(url: initialURL, settings: resolvedSettings)
         self.tabs = [firstTab]
         self.activeTabID = firstTab.id
     }
@@ -33,7 +36,7 @@ final class TabManager {
 
     @discardableResult
     func newTab(url: URL, selectImmediately: Bool = true, recordVisit: Bool = false) -> TabItem {
-        let newTab = TabItem(url: url, recordVisit: recordVisit)
+        let newTab = TabItem(url: url, settings: settings, recordVisit: recordVisit)
         tabs.append(newTab)
         if selectImmediately {
             activeTabID = newTab.id
@@ -127,7 +130,7 @@ final class TabManager {
         var restored: [TabItem] = []
         for snap in preset.tabs {
             let leftURL = resolveDir(snap.leftPath)
-            let tab = TabItem(url: leftURL, recordVisit: false)
+            let tab = TabItem(url: leftURL, settings: settings, recordVisit: false)
             tab.leftBrowser.setSortKey(snap.leftSort.key)
             tab.leftBrowser.setSortAscending(snap.leftSort.ascending)
             if snap.isDualPane {

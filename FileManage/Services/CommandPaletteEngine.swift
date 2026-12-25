@@ -771,6 +771,14 @@ enum CommandPaletteEngine {
                 icon: "gearshape",
                 shortcut: "⌘,",
                 keywords: ["settings", "preferences", "config", "shezhi", "偏好设置", "设置"]
+            ),
+            actionItem(
+                .showOnboarding,
+                title: String(localized: "新手引导"),
+                subtitle: String(localized: "重新浏览 Lucent 特色亮点与交互指南"),
+                icon: "sparkles",
+                shortcut: nil,
+                keywords: ["onboarding", "guide", "tour", "welcome", "tutorial", "help", "xinshou", "yindao", "新手引导", "引导", "教程"]
             )
         ]
     }

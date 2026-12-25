@@ -20,6 +20,29 @@ struct PermanentDeleteContext: Identifiable {
     let targetBrowser: BrowserModel
 }
 
+/// 进程级首次引导自动弹出防重门控：
+/// 首次启动同时打开多个窗口时，仅允许首个主窗口自动弹出新手引导。
+@MainActor
+enum OnboardingAutoPresentGate {
+    private(set) static var hasAutoPresentedInProcess = false
+
+    @discardableResult
+    static func tryClaim() -> Bool {
+        guard !hasAutoPresentedInProcess else { return false }
+        hasAutoPresentedInProcess = true
+        return true
+    }
+
+    /// 抑制当前进程后续自动弹出首次引导（例如由外部「在访达中显示」拉起时）。
+    static func suppress() {
+        hasAutoPresentedInProcess = true
+    }
+
+    static func resetForTesting() {
+        hasAutoPresentedInProcess = false
+    }
+}
+
 @MainActor
 @Observable
 final class AppState {
@@ -65,6 +88,10 @@ final class AppState {
     var isCommandPalettePresented = false
     /// 每次打开快速跳转面板递增，确保关闭动画期间快速重开时重建全新卡片状态。
     var commandPalettePresentationID = 0
+    /// 是否展示首次使用新手引导覆盖层。
+    var isOnboardingPresented = false
+    /// 每次打开新手引导递增，确保重开时重置为全新引导卡片状态。
+    var onboardingPresentationID = 0
     /// 递增以请求底部地址栏进入编辑模式并全选。
     var pathBarEditRequestToken = 0
     /// 行内重命名校验失败提示（用于保持可编辑态或反馈错误）。
@@ -93,17 +120,17 @@ final class AppState {
     @ObservationIgnored private var pendingInlineRenameTask: Task<Void, Never>?
     @ObservationIgnored private var pendingInlineRenameToken: UUID?
 
-    init() {
-        let settings = AppSettings.shared
+    init(settings: AppSettings? = nil) {
+        let settings = settings ?? .shared
         let initialURL = Self.initialURL(settings: settings)
-        let tabManager = TabManager(initialURL: initialURL)
+        let tabManager = TabManager(initialURL: initialURL, settings: settings)
         let preview = PreviewManager()
         let undoHistory = UndoHistory()
         let transferManager = FileTransferManager()
         let releaseSpace = ReleaseSpaceSession()
         let actions = FileActions(
             browserProvider: { [weak tabManager] in
-                tabManager?.activeTab.browser ?? BrowserModel()
+                tabManager?.activeTab.browser ?? BrowserModel(settings: settings)
             },
             preview: preview,
             undoHistory: undoHistory,
@@ -190,8 +217,8 @@ final class AppState {
         tabManager.newTab(url: target, recordVisit: url != nil)
     }
 
-    /// 当前是否存在会阻断全局快速跳转面板呼出的模态弹窗或警告框。
-    var hasBlockingModalSheet: Bool {
+    /// 除新手引导之外，是否存在其他会阻断顶层覆盖层呼出的模态弹窗或警告框。
+    var hasOtherBlockingModalSheet: Bool {
         batchRenamingContext != nil
             || isGoToFolderPresented
             || isConnectToServerPresented
@@ -201,6 +228,65 @@ final class AppState {
             || pendingEmptyTrash
             || transferManager.conflictResolver.currentConflict != nil
             || errorMessage != nil
+    }
+
+    /// 当前是否存在会阻断全局快速跳转面板等呼出的模态弹窗、警告框或新手引导。
+    var hasBlockingModalSheet: Bool {
+        isOnboardingPresented || hasOtherBlockingModalSheet
+    }
+
+    static func isPerfBenchLaunch(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+        arguments.contains { $0.hasPrefix("--perf-bench=") }
+    }
+
+    @discardableResult
+    func presentOnboardingIfNeeded(
+        arguments: [String] = ProcessInfo.processInfo.arguments
+    ) -> Bool {
+        guard !settings.hasCompletedOnboarding,
+              !Self.isPerfBenchLaunch(arguments: arguments),
+              !hasBlockingModalSheet,
+              !isCommandPalettePresented,
+              OnboardingAutoPresentGate.tryClaim()
+        else {
+            return false
+        }
+        cancelPendingInlineRename()
+        if renamingContext != nil {
+            renamingContext = nil
+            renameErrorMessage = nil
+        }
+        onboardingPresentationID &+= 1
+        isOnboardingPresented = true
+        return true
+    }
+
+    func presentOnboarding() {
+        guard !isOnboardingPresented, !hasOtherBlockingModalSheet else { return }
+        _ = OnboardingAutoPresentGate.tryClaim()
+        if isCommandPalettePresented {
+            dismissCommandPalette(restoreFocus: false)
+        }
+        cancelPendingInlineRename()
+        if renamingContext != nil {
+            renamingContext = nil
+            renameErrorMessage = nil
+        }
+        onboardingPresentationID &+= 1
+        isOnboardingPresented = true
+    }
+
+    func dismissOnboarding(markCompleted: Bool = true, restoreFocus: Bool = true) {
+        if markCompleted {
+            settings.hasCompletedOnboarding = true
+        }
+        guard isOnboardingPresented else { return }
+        isOnboardingPresented = false
+        if restoreFocus {
+            DispatchQueue.main.async { [weak self] in
+                self?.browser.requestFocusForActiveColumn()
+            }
+        }
     }
 
     func toggleCommandPalette() {
@@ -239,13 +325,19 @@ final class AppState {
     /// 外部应用“在访达中显示/打开文件夹”时调用。
     func handleExternalOpen(_ urls: [URL], in window: NSWindow? = nil) {
         guard let url = urls.first else { return }
+        OnboardingAutoPresentGate.suppress()
+        if isOnboardingPresented {
+            dismissOnboarding(markCompleted: false, restoreFocus: false)
+        }
         activeSpecialView = nil
         browser.reveal(url)
 
         // 接管后窗口可能已关闭或不在前台，主动带出来，否则看起来“没有反应”。
-        NSApp.activate(ignoringOtherApps: true)
-        let target = window ?? NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) }
-        target?.makeKeyAndOrderFront(nil)
+        if let app = NSApp {
+            app.activate(ignoringOtherApps: true)
+            let target = window ?? app.windows.first { $0.canBecomeMain && !($0 is NSPanel) }
+            target?.makeKeyAndOrderFront(nil)
+        }
     }
 
     /// 开始重命名。若右键的条目属于多选集合，则进入批量重命名。
@@ -345,6 +437,7 @@ final class AppState {
     }
 
     func presentGoToFolder() {
+        guard !hasBlockingModalSheet else { return }
         isGoToFolderPresented = true
     }
 
@@ -394,6 +487,7 @@ final class AppState {
     }
 
     func presentSaveWorkspace() {
+        guard !hasBlockingModalSheet else { return }
         isSaveWorkspacePresented = true
     }
 

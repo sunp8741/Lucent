@@ -800,6 +800,12 @@ private struct CommandPaletteCard: View {
             DispatchQueue.main.async {
                 openSettingsAction()
             }
+
+        case .showOnboarding:
+            app.dismissCommandPalette(restoreFocus: false)
+            DispatchQueue.main.async {
+                app.presentOnboarding()
+            }
         }
     }
 
